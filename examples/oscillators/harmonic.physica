@@ -1,0 +1,21 @@
+{
+  "format": "physica",
+  "schema_version": 1,
+  "project_id": "oscillator.harmonic",
+  "title": "Harmonic oscillator",
+  "description": "Simulated ideal horizontal Hooke oscillator, released from rest at x=0.25 m. Authored initial conditions; not a runtime checkpoint.",
+  "model_id": "classical.spring-oscillator",
+  "model_version": 1,
+  "parameters": {
+    "mass": {"value_si": 1.0, "dimension": [0,1,0,0,0,0,0], "unit": "kg"},
+    "spring_constant": {"value_si": 16.0, "dimension": [0,1,-2,0,0,0,0], "unit": "N/m"},
+    "damping_coefficient": {"value_si": 0.0, "dimension": [0,1,-1,0,0,0,0], "unit": "N*s/m"},
+    "drive_amplitude": {"value_si": 0.0, "dimension": [1,1,-2,0,0,0,0], "unit": "N"},
+    "drive_angular_frequency": {"value_si": 0.0, "dimension": [0,0,-1,0,0,0,0], "unit": "rad/s"},
+    "initial_position": {"value_si": 0.25, "dimension": [1,0,0,0,0,0,0], "unit": "m"},
+    "initial_velocity": {"value_si": 0.0, "dimension": [1,0,-1,0,0,0,0], "unit": "m/s"}
+  },
+  "dt_s": 0.005,
+  "max_steps": 2000,
+  "data_provenance": "simulated"
+}

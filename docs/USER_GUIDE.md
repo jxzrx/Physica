@@ -2,7 +2,9 @@
 
 Launch with `cargo run -p physica-ui --locked -j 2` or the built `physica-ui`
 binary. The current workbench opens a nonlinear simple pendulum released from
-rest. All displayed and exported data are simulated.
+rest. The experiment selector also offers harmonic, damped and driven spring
+oscillators. Selecting a template starts a fresh paused experiment; save or export
+the current run first if you need its results. All displayed and exported data are simulated.
 
 ## Run and inspect
 
@@ -30,12 +32,45 @@ drift; they are not an estimate of solver error. NOTES explains the equations an
 assumptions, including RK4's lack of exact energy conservation. Narrow windows
 show notes in a separate window to leave space for the scene.
 
+## Spring oscillators
+
+The three oscillator templates share one model. Harmonic starts with an ideal
+unforced spring; Damped adds viscous resistance; Driven adds a cosine force that
+starts positive at time zero. Edit mass (kg), spring constant (N/m), damping
+(N*s/m), drive amplitude (N), drive angular frequency (rad/s), initial position
+(m) and initial velocity (m/s), then apply to start a new paused run. Frequency
+is angular frequency in rad/s. Setting it to zero gives a constant force; zero
+drive amplitude disables the force.
+
+Displacement is positive right from the unforced equilibrium. The spring and
+rail are schematic: their drawing adds no collisions, stops or spring rest length
+to the model. Pan, zoom and Fit view change framing. Select displacement, velocity
+or acceleration for the motion plot, and energies in J or powers in W for the
+separate diagnostic plot. Dissipated power is nonnegative; drive and net power
+can have either sign. Mechanical energy excludes heat and the external actuator.
+
+With mass 1 kg and spring constant 16 N/m, damping 8 N*s/m is critical and
+10 N*s/m is overdamped. A nonzero initial velocity can still produce an initial
+motion away from equilibrium or a crossing. The notes and
+[oscillator experiment guide](experiments/oscillator.md) explain the assumptions,
+drive transient and energy balance. Powers are instantaneous; cumulative work
+analysis is not currently offered.
+
+The supplied oscillator runs use a 0.005 s step over 10 s (harmonic/damped) or
+20 s (driven). Ready-to-open project files are in
+[`examples/oscillators/`](../examples/oscillators/). For new parameters, reduce the step and compare results over your
+chosen horizon. Strong damping and rapid forcing need a smaller step. RK4 does
+not preserve mechanical energy exactly.
+
 ## Projects and results
 
 SAVE/Ctrl+S stores a versioned `.physica` JSON project. OPEN/Ctrl+O validates a
 project before applying it. Projects store authored parameters and solver
 configuration; they do not resume the instantaneous physical state or preserve
-the run history.
+the run history. Opening resolves the saved model and version, including a switch
+between pendulum and oscillator. An unsupported or invalid project leaves the
+current run, authoring values and path intact. Template names are starting points;
+the saved model and full parameter values determine the reopened experiment.
 
 CSV exports every currently retained sample from the worker, including the
 initial sample, regardless of how many points the preview displayed. Exporting

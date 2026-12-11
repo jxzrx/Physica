@@ -4,7 +4,7 @@ use std::{path::PathBuf, time::Duration};
 
 use physica_classical::{OscillatorModel, OscillatorParameters, PendulumModel};
 use physica_core::{DataProvenance, Dimension, OdeModel};
-use physica_project::{PhysicaProject, load_supported, observations_csv, save_atomic};
+use physica_project::{from_json_supported, load_supported, observations_csv, save_atomic};
 use physica_runtime::{RunState, RuntimeCommand, RuntimeEvent, SimulationSession, spawn_runtime};
 
 struct TestDirectory(PathBuf);
@@ -45,7 +45,12 @@ fn every_oscillator_preset_round_trips_and_exports_its_full_completed_worker_rec
     let oscillator = OscillatorModel::new(Default::default()).expect("oscillator");
     let supported = [pendulum.metadata().clone(), oscillator.metadata().clone()];
     let presets = [
-        ("harmonic", OscillatorParameters::default(), 2000_u64),
+        (
+            "harmonic",
+            OscillatorParameters::default(),
+            2000_u64,
+            include_bytes!("../../../examples/oscillators/harmonic.physica").as_slice(),
+        ),
         (
             "damped",
             OscillatorParameters {
@@ -53,6 +58,7 @@ fn every_oscillator_preset_round_trips_and_exports_its_full_completed_worker_rec
                 ..Default::default()
             },
             2000,
+            include_bytes!("../../../examples/oscillators/damped.physica").as_slice(),
         ),
         (
             "driven",
@@ -64,23 +70,21 @@ fn every_oscillator_preset_round_trips_and_exports_its_full_completed_worker_rec
                 ..Default::default()
             },
             4000,
+            include_bytes!("../../../examples/oscillators/driven.physica").as_slice(),
         ),
     ];
-    for (name, parameters, steps) in presets {
+    for (name, parameters, steps, bytes) in presets {
         let model = OscillatorModel::new(parameters).expect("preset");
-        let project = PhysicaProject {
-            format: "physica".into(),
-            schema_version: 1,
-            project_id: format!("oscillator.{name}"),
-            title: format!("Simulated {name} oscillator"),
-            description: "Full finite-horizon preset workflow".into(),
-            model_id: model.metadata().id.clone(),
-            model_version: 1,
-            parameters: model.parameters().clone(),
-            dt_s: 0.005,
-            max_steps: Some(steps),
-            data_provenance: DataProvenance::Simulated,
-        };
+        // Hand-authored examples also check the external schema independently
+        // of the serializer and provide runnable projects for the user.
+        let project = from_json_supported(bytes, &supported).expect("example project");
+        assert_eq!(project.project_id, format!("oscillator.{name}"));
+        assert_eq!(project.model_id, model.metadata().id);
+        assert_eq!(project.model_version, 1);
+        assert_eq!(project.parameters, *model.parameters());
+        assert_eq!(project.dt_s, 0.005);
+        assert_eq!(project.max_steps, Some(steps));
+        assert_eq!(project.data_provenance, DataProvenance::Simulated);
         let path = directory.0.join(format!("{name}.physica"));
         save_atomic(&path, &project, model.metadata()).expect("save authored preset");
         let loaded =

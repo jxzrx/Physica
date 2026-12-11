@@ -1,6 +1,6 @@
 # OSC-SCENARIO-01 — Complete oscillator workbench
 
-Owner: Agent07 for `crates/physica-ui/src/` and `.planning/reports/oscillator-ui.md`; Agent00 integrates and owns `crates/physica-project/src/lib.rs`, `crates/physica-ui/tests/`, contracts, registry/state/nightly and user documentation. Dependency: accepted SLICE-04 and implemented OSC-MODEL-01 API, with independent model review required before acceptance.
+Owner: Agent07 for `crates/physica-ui/src/` and `.planning/reports/oscillator-ui.md`; Agent00 integrates and owns `crates/physica-project/src/lib.rs`, `crates/physica-ui/tests/`, `examples/oscillators/`, contracts, registry/state/nightly and user documentation. Dependency: accepted SLICE-04 and implemented OSC-MODEL-01 API, with independent model review required before acceptance.
 
 Implement the approved `.planning/contracts/experiment-catalog.md` and oscillator presets in `docs/experiments/oscillator.md`. Deliver pendulum/harmonic/damped/driven selection, metadata-based authoring drafts, transactional model switches/opens, read-only oscillator scene, unit-correct position/velocity/acceleration and energy/power plots, model-specific notes, existing asynchronous file operations and CSV. Preserve pending operation serialization, rejected/newer drafts, project identity, None/Some max_steps and pendulum comparison/camera behavior.
 

@@ -1,0 +1,21 @@
+{
+  "format": "physica",
+  "schema_version": 1,
+  "project_id": "oscillator.driven",
+  "title": "Driven oscillator",
+  "description": "Simulated horizontal Hooke oscillator with linear viscous damping and prescribed cosine drive starting positive at t=0. Authored initial conditions; not a runtime checkpoint.",
+  "model_id": "classical.spring-oscillator",
+  "model_version": 1,
+  "parameters": {
+    "mass": {"value_si": 1.0, "dimension": [0,1,0,0,0,0,0], "unit": "kg"},
+    "spring_constant": {"value_si": 16.0, "dimension": [0,1,-2,0,0,0,0], "unit": "N/m"},
+    "damping_coefficient": {"value_si": 0.8, "dimension": [0,1,-1,0,0,0,0], "unit": "N*s/m"},
+    "drive_amplitude": {"value_si": 0.8, "dimension": [1,1,-2,0,0,0,0], "unit": "N"},
+    "drive_angular_frequency": {"value_si": 4.0, "dimension": [0,0,-1,0,0,0,0], "unit": "rad/s"},
+    "initial_position": {"value_si": 0.0, "dimension": [1,0,0,0,0,0,0], "unit": "m"},
+    "initial_velocity": {"value_si": 0.0, "dimension": [1,0,-1,0,0,0,0], "unit": "m/s"}
+  },
+  "dt_s": 0.005,
+  "max_steps": 4000,
+  "data_provenance": "simulated"
+}
