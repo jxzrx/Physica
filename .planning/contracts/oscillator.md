@@ -1,6 +1,6 @@
-# Spring oscillator v1 — proposed implementation contract
+# Spring oscillator v1 — approved implementation contract
 
-Status: research complete; implementation waits for the pendulum `SLICE-04` gate and integration-owner acceptance. This document is not an independent scientific signoff. Task owner: oscillator-contract research (roles 03/12); owned paths are this file and `docs/experiments/oscillator.md` only. The integration owner maintains task/state/nightly records when integrating this proposal.
+Status: approved for OSC-MODEL-01 implementation by Agent00 after the documented local SLICE-04 acceptance, 2026-12-11. This document is not an independent scientific signoff of an implementation. Implementation ownership and checks are in `.planning/tasks/OSC-MODEL-01.md`; the earlier research produced this contract and `docs/experiments/oscillator.md`. Agent00 maintains shared task/state/nightly records.
 
 ## Scope and existing contracts
 
