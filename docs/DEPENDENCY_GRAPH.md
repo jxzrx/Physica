@@ -49,6 +49,7 @@ graph TD
   CI[CI-01: CI / platform checks]
   PC[PEND-COMP-01: analytical comparison]
   PS[PLOT-SELECT-01: variable selection]
+  VF[VIEW-FIT-01: length / camera correction]
   D0 --> D1 --> A1 --> F1
   F1 --> F2 --> F3
   F1 --> F4
@@ -57,10 +58,13 @@ graph TD
   F3 --> V1
   F4 --> V1
   F5 --> V3
-  V1 --> V2 --> V3 --> V4 --> CI
+  V1 --> V2 --> V3 --> V4
+  A1 --> CI
+  D1 --> CI
   F3 --> V4
   F3 --> PC --> V4
   V2 --> PS --> V4
+  V1 --> VF --> V4
 ```
 
-Remaining Wave 2 path: `PEND-COMP-01 + PLOT-SELECT-01 → SLICE-04`. CI-01 is independent of the slice; release artifacts additionally depend on performance and release gates. Validate the machine-readable registry with `python3 scripts/check_planning.py`. Independent analysis/project work begins after core contract approval. A numerical gate or missing dependency must not block unrelated documentation, accessibility design, or reference-test review.
+Remaining Wave 2 path: `VIEW-FIT-01 + PLOT-SELECT-01 acceptance → SLICE-04`. PEND-COMP-01 has independent scoped scientific approval. CI-01 is independent of the slice; release artifacts additionally depend on performance and release gates. Validate the machine-readable registry with `python3 scripts/check_planning.py`. Independent analysis/project work begins after core contract approval. A numerical gate or missing dependency must not block unrelated documentation, accessibility design, or reference-test review.
