@@ -35,7 +35,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 ## Immediate next steps
 
 1. OSC-MODEL-01 is verified for the documented headless scope. Independent Agent12 review `80bda96` integrated as `49ed37f`: derivations, dimensions, signs, failure boundaries and a separate 75-digit matrix-exponential oracle pass. Exact reviewed model/core/integrator/runtime/project blobs match integration; later workflow changes only add hand-authored example inputs. Complete UI acceptance remains separate.
-2. OSC-SCENARIO-01 Agent07 UI source `d9a0cf3` is integrated as a candidate. All 45 UI unit tests and three UI integration tests pass, including actual egui selectors, worker switches, failed cross-model open preservation, finite schematic and pendulum camera regressions. Agent00 owns additive project dispatch and workflow tests. No concurrent Cargo builds. Full-workspace/native checks and independent UI review remain before scenario acceptance.
+2. OSC-SCENARIO-01 now passes 144 workspace tests, formatting, clippy and native build after B1's deterministic red/green regression and app-only fix: snapshots no longer overwrite authoring. Independent reviewer must reassess the final app source. Actual earlier native driven open/run/complete/CSV passed (4001 samples/48,012 rows); rebuilt final native acceptance, compact axis verification and final review remain. No concurrent Cargo builds.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
 

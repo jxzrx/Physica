@@ -163,16 +163,18 @@ impl PhysicaApp {
             queued_events.push(event);
         }
         if let Some(snapshot) = latest_snapshot {
-            if !self.parameter_dirty && self.pending_configuration.is_none() {
-                self.draft = draft_values(&snapshot.parameters);
-                self.dt_s = snapshot.metadata.dt_s;
-                self.max_steps = snapshot.max_steps;
-            }
-            self.snapshot = Some(snapshot);
+            self.accept_snapshot(snapshot);
         }
         for event in queued_events {
             self.handle_runtime_event(event);
         }
+    }
+
+    fn accept_snapshot(&mut self, snapshot: SimulationSnapshot) {
+        // Authoring belongs to the draft and accepted project operations. The
+        // worker acknowledges configuration before publishing its new snapshot,
+        // so even a clean draft must not be restored from a queued older preview.
+        self.snapshot = Some(snapshot);
     }
 
     fn handle_runtime_event(&mut self, event: RuntimeEvent) {
@@ -1574,6 +1576,61 @@ mod tests {
         assert!(!app.operation_pending());
         app.drain_runtime();
         assert!(app.draft.get("mass").expect("draft").is_nan());
+    }
+
+    #[test]
+    fn old_snapshot_after_open_or_apply_ack_cannot_replace_authored_values_or_saved_project() {
+        let directory = TestDirectory::new();
+        let (_, mut app) = ready_app();
+        for (index, limit) in [None, Some(37)].into_iter().enumerate() {
+            app.select_experiment(Experiment::Harmonic);
+            receive_initial(&mut app);
+            let old_snapshot = app.snapshot.clone().expect("pre-command snapshot");
+            let mut opened = app.project().expect("authored project");
+            opened.project_id = format!("acknowledged-open-{index}");
+            opened.title = "Accepted oscillator".into();
+            opened.description = "Keep accepted authoring across stale previews".into();
+            opened.dt_s = 0.002;
+            opened.max_steps = limit;
+            opened
+                .parameters
+                .set_from_metadata(&old_snapshot.model_metadata, "initial_position", -0.7)
+                .expect("position");
+            let path = directory.0.join(format!("acknowledged-{index}.physica"));
+            app.apply_opened_project(path.clone(), opened.clone());
+            assert!(app.pending_configuration.is_some());
+            app.handle_runtime_event(receive_ack(&app));
+            assert_eq!(app.project().expect("accepted"), opened);
+            // Force the consumer order from B1: acknowledgement is handled,
+            // then an old queued snapshot reaches the same path used by drain.
+            // The real worker's new snapshot is deliberately not consumed yet.
+            app.accept_snapshot(old_snapshot.clone());
+            assert_eq!(app.project().expect("after stale snapshot"), opened);
+            assert_eq!(app.project_path, Some(path.clone()));
+            assert!(!app.parameter_dirty);
+            app.save_project();
+            finish_file_worker(&mut app);
+            assert!(!app.status_is_error, "{}", app.status);
+            assert_eq!(
+                load_supported(&path, &catalog::supported_metadata().expect("schemas"))
+                    .expect("saved accepted inputs"),
+                opened
+            );
+
+            // Clean APPLY acknowledgements have the same producer ordering.
+            app.draft.insert("initial_position".into(), 0.4);
+            app.dt_s = 0.003;
+            app.max_steps = if limit.is_none() { Some(19) } else { None };
+            app.parameter_dirty = true;
+            let applied = app.project().expect("submitted draft");
+            app.apply_parameters();
+            app.handle_runtime_event(receive_ack(&app));
+            assert!(!app.parameter_dirty);
+            app.accept_snapshot(old_snapshot);
+            assert_eq!(app.project().expect("after apply/stale snapshot"), applied);
+            app.drain_runtime();
+            assert_eq!(app.project().expect("after fresh worker preview"), applied);
+        }
     }
 
     #[test]
