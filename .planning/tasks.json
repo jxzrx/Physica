@@ -384,7 +384,7 @@
       "agent": "00",
       "wave": 3,
       "priority": "P1",
-      "status": "in_progress",
+      "status": "blocked",
       "depends_on": ["OSC-SCENARIO-01"],
       "estimated_complexity": "M",
       "owned_paths": ["README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE", "scripts/package_release.py", "docs/releases/", ".planning/reports/github-release.md"],
