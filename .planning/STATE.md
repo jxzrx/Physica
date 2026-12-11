@@ -17,7 +17,7 @@
 
 ## Current implementation
 
-- `physica-core`: typed parameter/model metadata, f64 SI dimensions, ODE/observable/provenance contracts and finite/domain validation.
+- `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
 - `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
 - `physica-runtime`: headless fixed-tick session, bounded command/event/snapshot channels, pause/step/reset, output-memory cap; UI snapshots publish the latest observation only to avoid quadratic copying.
@@ -40,7 +40,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 ## Known blockers / claims
 
 - System package installation is blocked by sudo authentication. Avoid asserting a UI dependency failure until Cargo says what is missing.
-- Non-UI command passed: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (10 unit tests plus doctests).
+- Non-UI command passed after explicit-dimension DTO and pendulum-period convergence changes: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
 - No app build, UI test, visual verification, release artifact, or signed binary has passed yet.
 - Worktree parallelism should be limited to at most 2 active code agents, no concurrent Cargo compilation. Leave wide review/research tasks independent.

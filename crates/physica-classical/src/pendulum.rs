@@ -39,13 +39,15 @@ impl PendulumModel {
 
     pub fn new(parameters: PendulumParameters) -> Result<Self> {
         let metadata = metadata();
-        let set = ParameterSet::new([
-            ("length".into(), parameters.length_m),
-            ("bob_mass".into(), parameters.bob_mass_kg),
-            ("gravity".into(), parameters.gravitational_acceleration_m_s2),
-            ("initial_angle".into(), parameters.initial_angle_rad),
-        ]);
-        metadata.validate_parameters(&set)?;
+        let set = ParameterSet::from_metadata(
+            &metadata,
+            [
+                ("length".into(), parameters.length_m),
+                ("bob_mass".into(), parameters.bob_mass_kg),
+                ("gravity".into(), parameters.gravitational_acceleration_m_s2),
+                ("initial_angle".into(), parameters.initial_angle_rad),
+            ],
+        )?;
         Ok(Self {
             metadata,
             parameters: set,
@@ -251,6 +253,7 @@ fn complete_elliptic_k_agm(k: f64) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use physica_core::OdeModel;
+    use physica_integrators::{Rk4, Stepper};
 
     use super::{PendulumModel, PendulumParameters};
 
@@ -287,11 +290,61 @@ mod tests {
     }
 
     #[test]
+    fn numerical_period_converges_to_finite_amplitude_reference() {
+        let model = PendulumModel::new(PendulumParameters {
+            initial_angle_rad: 1.0,
+            ..Default::default()
+        })
+        .expect("valid parameters");
+        let exact = model.exact_period_s().expect("finite amplitude period");
+        let coarse_error = (measure_period(&model, 0.04) - exact).abs();
+        let fine_error = (measure_period(&model, 0.01) - exact).abs();
+        assert!(
+            fine_error < coarse_error / 2.0,
+            "coarse error {coarse_error:e}, fine error {fine_error:e}"
+        );
+        assert!(fine_error < 5.0e-5, "fine period error {fine_error:e}");
+    }
+
+    #[test]
+    fn restoring_acceleration_has_expected_sign() {
+        let model = PendulumModel::new(PendulumParameters::default()).expect("model");
+        let mut derivative = vec![0.0; 2];
+        model
+            .derivative(0.0, &[0.25, 0.0], &mut derivative)
+            .expect("derivative");
+        assert_eq!(derivative[0], 0.0);
+        assert!(derivative[1] < 0.0);
+    }
+
+    #[test]
     fn rejects_non_positive_length() {
         let result = PendulumModel::new(PendulumParameters {
             length_m: 0.0,
             ..Default::default()
         });
         assert!(result.is_err());
+    }
+
+    fn measure_period(model: &PendulumModel, dt_s: f64) -> f64 {
+        let mut state = model.initial_state().expect("initial state");
+        let mut crossings_s = Vec::with_capacity(2);
+        let max_steps = (4.0 / dt_s).ceil() as usize;
+        for index in 0..max_steps {
+            let time_s = index as f64 * dt_s;
+            let next = Rk4
+                .advance(model, time_s, &state, dt_s)
+                .expect("finite pendulum step")
+                .state;
+            if state[0] * next[0] < 0.0 {
+                let fraction = state[0] / (state[0] - next[0]);
+                crossings_s.push(time_s + fraction * dt_s);
+                if crossings_s.len() == 2 {
+                    return 2.0 * (crossings_s[1] - crossings_s[0]);
+                }
+            }
+            state = next;
+        }
+        panic!("did not observe two zero crossings within the reference horizon");
     }
 }

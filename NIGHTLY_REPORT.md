@@ -24,9 +24,11 @@
 
 ## Tests and builds
 
-- Non-UI foundation tests passed: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (10 unit tests plus doctests).
+- Non-UI foundation tests passed: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
 - Initial test/build found and fixed a missing core re-export, latest-snapshot queue drain issue, test trait import, and a runtime test state expectation. Clippy findings were fixed, not suppressed.
+- Strengthened serialized parameters to include explicit dimension exponents and canonical SI units, with transactional validation. UI snapshots now carry metadata/parameters/latest observation rather than cloning an ever-growing history.
+- A first period-refinement test was too strict at adjacent steps because event-time interpolation error is nonmonotone with crossing phase; the test now compares separated step sizes (0.04 s and 0.01 s) against the finite-amplitude AGM reference and passes. This is a regression test, not independent signoff.
 - Cargo dependency resolution produced a lockfile; eframe/UI package still requires compile and runtime validation. Rust install succeeded. System package installation and notarized distribution are not attempted.
 
 ## Known risks and next actions

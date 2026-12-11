@@ -14,3 +14,4 @@ physica-classical = { path = "../physica-classical" }
 physica-core = { path = "../physica-core" }
 physica-project = { path = "../physica-project" }
 physica-runtime = { path = "../physica-runtime" }
+rfd.workspace = true

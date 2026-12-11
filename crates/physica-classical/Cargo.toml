@@ -9,3 +9,6 @@ license.workspace = true
 [dependencies]
 physica-core = { path = "../physica-core" }
 serde.workspace = true
+
+[dev-dependencies]
+physica-integrators = { path = "../physica-integrators" }

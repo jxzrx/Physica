@@ -25,3 +25,4 @@ eframe = { version = "0.38", default-features = true }
 egui_plot = "0.39"
 crossbeam-channel = "0.5"
 approx = "0.5"
+rfd = "0.18"

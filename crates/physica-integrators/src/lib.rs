@@ -133,32 +133,35 @@ mod tests {
 
     impl Exponential {
         fn new(rate: f64) -> Self {
+            let metadata = ModelMetadata {
+                id: "test.exponential".into(),
+                version: 1,
+                title: "Exponential test equation".into(),
+                description: "dy/dt = y".into(),
+                assumptions: vec!["Smooth non-stiff ODE".into()],
+                references: vec!["Analytic solution y(t)=exp(t)".into()],
+                parameters: vec![ModelParameter {
+                    id: "rate".into(),
+                    label: "Rate".into(),
+                    description: "Growth rate".into(),
+                    dimension: Dimension::inverse_time(),
+                    unit: "s^-1".into(),
+                    default_si: rate,
+                    min_si: None,
+                    max_si: None,
+                }],
+                state: vec![StateVariable {
+                    id: "y".into(),
+                    label: "y".into(),
+                    dimension: Dimension::DIMENSIONLESS,
+                    unit: "1".into(),
+                }],
+            };
+            let parameters = ParameterSet::from_metadata(&metadata, [("rate".into(), rate)])
+                .expect("typed test parameter");
             Self {
-                metadata: ModelMetadata {
-                    id: "test.exponential".into(),
-                    version: 1,
-                    title: "Exponential test equation".into(),
-                    description: "dy/dt = y".into(),
-                    assumptions: vec!["Smooth non-stiff ODE".into()],
-                    references: vec!["Analytic solution y(t)=exp(t)".into()],
-                    parameters: vec![ModelParameter {
-                        id: "rate".into(),
-                        label: "Rate".into(),
-                        description: "Growth rate".into(),
-                        dimension: Dimension::inverse_time(),
-                        unit: "s^-1".into(),
-                        default_si: rate,
-                        min_si: None,
-                        max_si: None,
-                    }],
-                    state: vec![StateVariable {
-                        id: "y".into(),
-                        label: "y".into(),
-                        dimension: Dimension::DIMENSIONLESS,
-                        unit: "1".into(),
-                    }],
-                },
-                parameters: ParameterSet::new([("rate".into(), rate)]),
+                metadata,
+                parameters,
             }
         }
     }
@@ -175,9 +178,10 @@ mod tests {
             parameters: ParameterSet,
         ) -> physica_core::Result<Box<dyn OdeModel>> {
             self.metadata.validate_parameters(&parameters)?;
-            Ok(Box::new(Self::new(
-                parameters.get("rate").unwrap_or_default(),
-            )))
+            let rate = parameters
+                .get("rate")
+                .ok_or_else(|| physica_core::PhysicsError::UnknownParameter("rate".into()))?;
+            Ok(Box::new(Self::new(rate)))
         }
         fn initial_state(&self) -> physica_core::Result<Vec<f64>> {
             Ok(vec![1.0])
