@@ -13,6 +13,7 @@ Use one Cargo build at a time on the baseline VM:
 
 ```sh
 cargo fmt --all -- --check
+python3 scripts/check_planning.py
 cargo test --workspace --locked -j 2
 cargo clippy --workspace --all-targets --locked -j 2 -- -D warnings
 cargo tree -d

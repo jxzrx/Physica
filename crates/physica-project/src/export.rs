@@ -158,7 +158,7 @@ mod tests {
         }];
         let bytes = observations_csv(&metadata, model.parameters(), &samples).expect("csv");
         let text = String::from_utf8(bytes).expect("utf8");
-        assert_eq!(text.lines().count(), 6);
+        assert_eq!(text.lines().count(), 7);
         assert!(text.contains("\"0\",\"angle\",\"0.5\",\"rad\""));
         assert!(text.contains("\"simulated\",\"classical.simple-pendulum\",\"1\",\"rk4-fixed\""));
         assert!(text.contains("\"\"value_si\"\""));

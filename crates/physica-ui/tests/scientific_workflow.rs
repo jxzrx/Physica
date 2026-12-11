@@ -63,9 +63,11 @@ fn saved_project_replays_all_observations_and_exports_full_worker_recording() {
     )
     .expect("CSV");
     let text = String::from_utf8(csv).expect("UTF8");
-    // Header plus five variables per observation, including the initial sample.
-    assert_eq!(text.lines().count(), 1 + 101 * 5);
+    // Header plus six variables per observation, including the model-published
+    // analytical linearized reference and the initial sample.
+    assert_eq!(text.lines().count(), 1 + 101 * 6);
     assert!(text.contains("\"0.5\",\"angle\""));
+    assert!(text.contains("\"0.5\",\"small_angle_reference\""));
     assert!(
         text.lines()
             .skip(1)

@@ -19,7 +19,11 @@ chosen timestep; its speed relative to wall-clock time is not an accuracy claim.
 
 Drag the world view to pan; scroll to zoom around the pointer; Fit view recenters
 the pendulum. The angle and energy graphs use separate axes and units. Their
-bounded previews can skip worker samples. NOTES explains the equations and
+bounded previews can skip worker samples. Select angle or angular velocity and
+total, kinetic or potential energy in the plot controls. The optional small-angle
+overlay compares the nonlinear numerical angle with the analytical linearized
+approximation for release from rest. Differences include approximation and phase
+drift; they are not an estimate of solver error. NOTES explains the equations and
 assumptions, including RK4's lack of exact energy conservation. Narrow windows
 show notes in a separate window to leave space for the scene.
 

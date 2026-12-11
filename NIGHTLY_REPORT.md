@@ -4,6 +4,8 @@
 
 ## Current verified checkpoint
 
+- Analytical reference integration `e44d56a`: 93 workspace tests, formatting and clippy passed. Reference is a sixth full-recording observable; plot controls and independent reference review remain in progress.
+- Task registry validation is now reproducible with `python3 scripts/check_planning.py`: 23 unique tasks, required ownership/acceptance fields and acyclic dependencies. Manual malformed-registry probes rejected cycles, unknown/duplicate IDs, missing owners and path traversal.
 - Final recovery integration: 87 workspace tests (86 unit + 1 integration), formatting, clippy with warnings denied and native debug UI build passed. Core/integrators/classical/analysis also compiled for wasm32-unknown-unknown.
 - Independent final review closed REC-01–05 for their named reproductions. See `.planning/reports/recovery-final-review.md`; earlier FAIL reports are historical and superseded only for those rechecked claims.
 - Native Wayland project save/reopen and CSV export succeeded through actual dialogs. CSV independently parsed as 1473 samples / 7365 rows over 0–14.72 s. With Open still visible, simulation/plots advanced from 32.58 to 61.05 s. Cancellation returned control; no unresponsive warning occurred in this run.

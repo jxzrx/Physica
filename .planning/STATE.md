@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 final user-facing acceptance. **Git:** `integrate/session-recovery`; prior work preserved. **Build:** Rust 1.100.1; 87 workspace tests, formatting, clippy and native debug build passed. Core/integrators/classical/analysis WASM compilation passed.
+**Updated:** 2026-12-11. **Phase:** Wave 2 final user-facing acceptance. **Git:** `integrate/session-recovery`; prior work preserved. **Build:** Rust 1.100.1; 93 workspace tests, formatting and clippy passed after adding the analytical reference. Native debug and WASM kernel builds passed at the earlier recovery checkpoint; updated plot UI still pending.
 
 ## Environment
 
@@ -20,6 +20,7 @@
 - `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
 - `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
+- PEND-COMP-01 integrated as `e44d56a`: sixth `small_angle_reference` observable is computed in the model. Its six new tests pass; independent science review is running. Plot selection/overlay integration is pending.
 - `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
 - `physica-project`: strict versioned JSON DTO, 8 MiB input cap, model validation, sibling-temp save, round-trip/unknown-field tests.
@@ -31,7 +32,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Finish plot variable selection and visible analytical comparison for the Wave 2 exit.
+1. Finish plot variable selection and visible analytical comparison for the Wave 2 exit. Approved contract: `.planning/contracts/pendulum-comparison.md`; two isolated agents own the model and plot respectively. No concurrent Cargo builds.
 2. Recheck the completed user journey and record scoped acceptance; then implement the spring oscillator using the prepared contract.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.

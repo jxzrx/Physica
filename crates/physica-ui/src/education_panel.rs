@@ -9,6 +9,11 @@ pub fn show(ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.monospace("dθ/dt = ω");
     ui.monospace("dω/dt = −(g/L) sin(θ)");
+    ui.monospace("small angle: θlin(t) = θ₀ cos(√(g/L) t)");
+    theme::muted(
+        ui,
+        "The optional plot overlay is the analytical linearized approximation for release from rest. Its difference from the nonlinear trajectory includes model approximation and phase drift; it is not a solver error estimate.",
+    );
     ui.add_space(4.0);
     theme::muted(
         ui,

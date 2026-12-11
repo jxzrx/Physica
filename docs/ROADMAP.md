@@ -4,7 +4,7 @@
 
 Verified current host/toolchain, researched exact egui and physics dependency metadata, documented platform limitations, and independently reviewed numerical/runtime architecture. Exit: lockfile resolves, native minimal-window build and core test both succeed; unsupported target facts and toolchain floor recorded.
 
-## Wave 1 — Foundation (in progress)
+## Wave 1 — Foundation (locally verified)
 
 Workspace; core quantity/schema contracts; integrator interface and RK4; typed nonlinear pendulum; worker API; project v1; test gates; OLED design system. Exit: headless model+integrator analytic and convergence tests, runtime queue/stop tests, round-trip persistence tests pass; independent reviewer signs off equation and API contract.
 
