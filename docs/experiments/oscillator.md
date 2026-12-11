@@ -2,7 +2,7 @@
 
 ## Status and purpose
 
-Planned after the pendulum vertical-slice gate; no oscillator implementation or scientific verification is claimed yet. The proposed [model contract](../../.planning/contracts/oscillator.md) fixes IDs, SI dimensions, input boundaries, exact references and numerical acceptance. These are three entry templates for one model, `classical.spring-oscillator` v1. All trajectories, plots, readouts and exported data are **simulated**.
+The headless `OscillatorModel` and `OscillatorParameters` are implemented in `physica-classical` under the approved [model contract](../../.planning/contracts/oscillator.md). The implementation includes analytical and boundary tests; Rust execution and independent scientific review remain with the integration owner and reviewer. See the [implementation report](../../.planning/reports/oscillator-model.md) for actual commands and preliminary Python measurements. The three entry templates below share model `classical.spring-oscillator` v1; their UI/project/CSV integration is a separate task. All trajectories, plots, readouts and exported data are **simulated**.
 
 The experiment asks: how do mass and spring stiffness set the oscillation period, how does viscous damping remove mechanical energy, and how does a periodic external force supply or recover work?
 
@@ -18,6 +18,10 @@ K=\tfrac12mv^2,\quad U=\tfrac12kx^2,\quad E=K+U.
 The idealization is a point mass on a horizontal rail with a massless Hooke spring and linear viscous damper, constant coefficients, no collisions/stops or dry friction. The actuator is an external energy source with prescribed force; its own dynamics are excluded. Physical spring/damper linearity is not established by a simulation. The drawing is schematic.
 
 Supported inclusive SI input intervals are `m=0.1…10 kg`, `k=0.1…100 N/m`, `c=0…20 N*s/m`, `F0=0…10 N`, `Ω=0…50 rad/s`, `x0=-2…2 m`, `v0=-10…10 m/s`. Nonfinite, dimensionally incompatible and out-of-range input is rejected with a recoverable error; values are never silently clamped. `Ω=0` is constant force; `F0=0` disables driving. Angular frequency is not frequency in Hz (`f=Ω/(2π)` when a frequency conversion is explicitly offered).
+
+`OscillatorModel::new(OscillatorParameters)` validates all seven values and returns a `Result`; `Default` on the parameter value supplies the harmonic starting configuration. `parameters_typed()` returns validated authored values, and the existing `OdeModel::with_parameters` validates a complete typed SI parameter set before returning a replacement model. State order is permanently `[position_x, velocity_x]` in `[m,m/s]`. The model publishes all twelve contract observables in order, including zero drive/dissipation channels. It holds no numerical history and calculates no cumulative work.
+
+Direct model queries accept finite negative simulation time and finite evolved states outside the initial-position/velocity intervals, provided force/observable arithmetic remains finite. An active drive rejects overflowing `Ωt` before cosine; an inactive drive skips that irrelevant phase. Failed derivative queries leave the supplied output buffer untouched. Observation construction succeeds only after all twelve values pass finite checks. There is no accuracy claim for enormous finite phases, and no accuracy guarantee over the supported parameter box for an arbitrary timestep.
 
 ## Templates and reproducible starting runs
 
@@ -71,11 +75,11 @@ The later work analysis uses the full retained observations with declared trapez
 
 ## Scientific acceptance before implementation can be marked verified
 
-The [contract's test matrix](../../.planning/contracts/oscillator.md#numerical-acceptance-and-boundary-matrix) is authoritative. It includes nonzero initial `x0/v0` in the undamped and all three damped closed forms, forced transient/DC cases, exact undamped resonance, every public parameter boundary and invalid state/domain input, fixed-time RK4 refinement and separate work-quadrature refinement. The finite-horizon budgets are proposed requirements; they have not been measured by this documentation task.
+The [contract's test matrix](../../.planning/contracts/oscillator.md#numerical-acceptance-and-boundary-matrix) is authoritative. Model tests cover nonzero initial `x0/v0` in the undamped and all three damped closed forms, both sides of criticality, forced transient/DC cases, exact undamped resonance, every public parameter boundary, all 128 input-box corners, invalid state/domain input, fixed-time RK4 refinement, energy/power identities and same-build reset replay. Their finite-horizon assertions preserve the approved budgets. Preliminary Python RK4 measurements meet those budgets, but do not execute or validate the Rust implementation. Work-quadrature refinement belongs to the separate headless analysis task.
 
 One useful independent resonant case is `m=1 kg,k=16 N/m,c=0,F0=1 N,Ω=4 rad/s,x0=v0=0`. Then `x=(t/8)sin(4t) m`, `v=sin(4t)/8+(t/2)cos(4t) m/s`; at `t=π/4 s`, `x=0`, `v=-π/8 m/s`. The envelope grows linearly in time. No finite steady-amplitude formula applies at undamped exact resonance.
 
-An implementer supplies model/integration tests and actual error measurements. A different reviewer checks force signs, dimensions, arbitrary initial conditions, reference derivations, convergence and failure boundaries before Physics Gate approval. Project/CSV and scene journeys require their owners' integration checks after the pendulum gate. This proposal requires no external dependencies and does not claim these future checks have passed.
+The implementation report records measured Python errors and identifies the Rust commands still to run. A different reviewer must check force signs, dimensions, arbitrary initial conditions, reference derivations, convergence and failure boundaries before Physics Gate approval. Project/CSV and scene journeys require their owners' integration checks. No Physics Gate approval is claimed here. Same-build replay tests are scoped to one process/build, identical model/solver versions and identical fixed-step inputs; there is no cross-platform bitwise claim.
 
 ## Textbook references read for this proposal
 
