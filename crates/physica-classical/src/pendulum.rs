@@ -29,6 +29,12 @@ impl Default for PendulumParameters {
 /// With angle measured in radians from the vertically downward equilibrium,
 /// positive counterclockwise, the equation is
 /// `theta'' = -(g/L) sin(theta)`. State order is `[theta_rad, omega_rad_s]`.
+///
+/// Observations also publish `theta0*cos(sqrt(g/L)*t)`, the analytical
+/// linearized solution for release from rest at t=0, in dimensionless radians.
+/// Replacing sin(theta) by theta requires small angles; the resulting model
+/// discrepancy depends on amplitude and horizon and is not a solver error.
+/// Reference: https://openstax.org/books/university-physics-volume-1/pages/15-4-pendulums.
 pub struct PendulumModel {
     metadata: ModelMetadata,
     parameters: ParameterSet,
@@ -162,6 +168,7 @@ impl OdeModel for PendulumModel {
                 "pendulum energy is non-finite".into(),
             ));
         }
+        let small_angle_reference = small_angle_reference(p, time_s)?;
         Ok(vec![
             Observable {
                 id: "angle".into(),
@@ -197,6 +204,13 @@ impl OdeModel for PendulumModel {
                 value_si: energy,
                 dimension: Dimension::energy(),
                 unit: "J".into(),
+            },
+            Observable {
+                id: "small_angle_reference".into(),
+                label: "Small-angle approximation".into(),
+                value_si: small_angle_reference,
+                dimension: Dimension::DIMENSIONLESS,
+                unit: "rad".into(),
             },
         ])
     }
@@ -282,6 +296,31 @@ fn period_scale(p: PendulumParameters) -> f64 {
     p.length_m.sqrt() / p.gravitational_acceleration_m_s2.sqrt()
 }
 
+/// Linearized release-from-rest reference; the caller validates time/state.
+fn small_angle_reference(p: PendulumParameters, time_s: f64) -> Result<f64> {
+    // Zero amplitude is identically zero even if a nonzero-amplitude phase
+    // would overflow. Do not form that phase, or evaluate its cosine.
+    if p.initial_angle_rad == 0.0 {
+        return Ok(0.0);
+    }
+    // Square roots first avoid premature overflow/underflow in g/L when the
+    // frequency and final phase are representable (e.g. g/L = 1e+/-400).
+    let frequency_rad_s = p.gravitational_acceleration_m_s2.sqrt() / p.length_m.sqrt();
+    let phase = frequency_rad_s * time_s;
+    if !phase.is_finite() || (phase == 0.0 && time_s != 0.0) {
+        return Err(PhysicsError::InvalidTime(
+            "pendulum small-angle reference phase is outside the representable range".into(),
+        ));
+    }
+    let reference = p.initial_angle_rad * phase.cos();
+    if !reference.is_finite() {
+        return Err(PhysicsError::InvalidState(
+            "pendulum small-angle reference is non-finite".into(),
+        ));
+    }
+    Ok(reference)
+}
+
 fn positive_period(period: f64) -> Result<f64> {
     if period.is_finite() && period > 0.0 {
         Ok(period)
@@ -294,10 +333,226 @@ fn positive_period(period: f64) -> Result<f64> {
 
 #[cfg(test)]
 mod tests {
-    use physica_core::OdeModel;
+    use physica_core::{Dimension, OdeModel, PhysicsError};
     use physica_integrators::{Rk4, Stepper};
 
     use super::{PendulumModel, PendulumParameters};
+
+    #[test]
+    fn reference_is_appended_with_radian_units_and_uses_release_angle_at_t0() {
+        for initial_angle_rad in [-0.2, 0.0, 0.2] {
+            let model = PendulumModel::new(PendulumParameters {
+                initial_angle_rad,
+                ..Default::default()
+            })
+            .expect("model");
+            // The reference uses the configured release angle, not the
+            // supplied instantaneous nonlinear state.
+            let observations = model.observe(0.0, &[0.125, -0.25]).expect("observations");
+            let schema: Vec<_> = observations
+                .iter()
+                .map(|value| (value.id.as_str(), value.dimension, value.unit.as_str()))
+                .collect();
+            assert_eq!(
+                schema,
+                [
+                    ("angle", Dimension::DIMENSIONLESS, "rad"),
+                    ("angular_velocity", Dimension::inverse_time(), "rad/s"),
+                    ("kinetic_energy", Dimension::energy(), "J"),
+                    ("potential_energy", Dimension::energy(), "J"),
+                    ("total_energy", Dimension::energy(), "J"),
+                    ("small_angle_reference", Dimension::DIMENSIONLESS, "rad"),
+                ]
+            );
+            assert_eq!(observations[0].value_si, 0.125);
+            assert_eq!(observations[1].value_si, -0.25);
+            assert_eq!(observations[5].label, "Small-angle approximation");
+            assert_eq!(observations[5].value_si, initial_angle_rad);
+            assert_eq!(model.metadata().version, 1);
+        }
+    }
+
+    #[test]
+    fn reference_matches_quarter_half_and_full_period_oracles_for_both_signs() {
+        // L=2 m, g=8 m/s² gives frequency 2 rad/s and T0=pi s.
+        // Expected values below are the cosine quadrant identities, without
+        // consulting either period API or a numerical pendulum trajectory.
+        let cases = [
+            (-1.0, 1.0),
+            (-0.5, -1.0),
+            (-0.25, 0.0),
+            (0.0, 1.0),
+            (0.25, 0.0),
+            (0.5, -1.0),
+            (0.75, 0.0),
+            (1.0, 1.0),
+            (1.25, 0.0),
+            (1.5, -1.0),
+            (1.75, 0.0),
+            (2.0, 1.0),
+        ];
+        for amplitude in [-0.2, 0.2] {
+            let model = PendulumModel::new(PendulumParameters {
+                length_m: 2.0,
+                gravitational_acceleration_m_s2: 8.0,
+                initial_angle_rad: amplitude,
+                ..Default::default()
+            })
+            .expect("model");
+            for (periods, factor) in cases {
+                let time_s = periods * std::f64::consts::PI;
+                let value = reference_at(&model, time_s, &[0.0, 0.0]);
+                assert!(
+                    (value - amplitude * factor).abs() < 2.0e-15,
+                    "amplitude={amplitude}, t={time_s}, value={value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reference_handles_representable_phase_despite_extreme_gravity_length_ratio() {
+        for (length_m, gravity, time_s) in [(1e200, 1e-200, 1e200), (1e-200, 1e200, 1e-200)] {
+            let model = PendulumModel::new(PendulumParameters {
+                length_m,
+                gravitational_acceleration_m_s2: gravity,
+                initial_angle_rad: 0.25,
+                ..Default::default()
+            })
+            .expect("finite positive parameters");
+            // Phase is one radian. cos(1)=0.5403023058681397174... .
+            let expected = 0.25 * 0.540_302_305_868_139_8;
+            for signed_time in [-time_s, time_s] {
+                let value = reference_at(&model, signed_time, &[0.0, 0.0]);
+                assert!((value - expected).abs() < 2.0e-15);
+            }
+        }
+    }
+
+    #[test]
+    fn reference_rejects_unrepresentable_phase_before_trigonometry() {
+        let model = PendulumModel::new(PendulumParameters {
+            length_m: f64::MIN_POSITIVE,
+            gravitational_acceleration_m_s2: f64::MAX,
+            initial_angle_rad: 0.25,
+            ..Default::default()
+        })
+        .expect("finite positive parameters");
+        assert_eq!(reference_at(&model, 0.0, &[0.0, 0.0]), 0.25);
+        for time_s in [-f64::MAX, f64::MAX] {
+            let error = model
+                .observe(time_s, &[0.0, 0.0])
+                .expect_err("phase overflow");
+            assert!(matches!(
+                error,
+                PhysicsError::InvalidTime(reason) if reason.contains("small-angle reference phase")
+            ));
+        }
+        let slow_model = PendulumModel::new(PendulumParameters {
+            length_m: f64::MAX,
+            gravitational_acceleration_m_s2: f64::MIN_POSITIVE,
+            initial_angle_rad: 0.25,
+            ..Default::default()
+        })
+        .expect("finite positive parameters");
+        for time_s in [-f64::from_bits(1), f64::from_bits(1)] {
+            let error = slow_model
+                .observe(time_s, &[0.0, 0.0])
+                .expect_err("nonzero phase underflows");
+            assert!(matches!(
+                error,
+                PhysicsError::InvalidTime(reason) if reason.contains("small-angle reference phase")
+            ));
+        }
+    }
+
+    #[test]
+    fn zero_reference_skips_phase_but_still_validates_time_and_state() {
+        for initial_angle_rad in [-0.0, 0.0] {
+            let model = PendulumModel::new(PendulumParameters {
+                length_m: f64::MIN_POSITIVE,
+                gravitational_acceleration_m_s2: f64::MAX,
+                initial_angle_rad,
+                ..Default::default()
+            })
+            .expect("finite positive parameters");
+            for time_s in [-f64::MAX, 0.0, f64::MAX] {
+                assert_eq!(reference_at(&model, time_s, &[0.0, 0.0]), 0.0);
+            }
+            for time_s in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+                assert!(matches!(
+                    model.observe(time_s, &[0.0, 0.0]),
+                    Err(PhysicsError::InvalidTime(_))
+                ));
+            }
+            for bad_state in [&[][..], &[0.0][..], &[0.0, 0.0, 0.0][..]] {
+                assert!(matches!(
+                    model.observe(0.0, bad_state),
+                    Err(PhysicsError::StateDimension { .. })
+                ));
+            }
+            for bad in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+                for bad_state in [[bad, 0.0], [0.0, bad]] {
+                    assert!(matches!(
+                        model.observe(0.0, &bad_state),
+                        Err(PhysicsError::NonFinite {
+                            context: "state",
+                            ..
+                        })
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn small_amplitude_comparison_separates_model_discrepancy_from_grid_refinement() {
+        let model = PendulumModel::new(PendulumParameters {
+            initial_angle_rad: 0.01,
+            ..Default::default()
+        })
+        .expect("model");
+        let horizon_s = 2.0 * model.small_angle_period_s().expect("reference period");
+        let coarse_steps = 512;
+        let coarse_dt_s = horizon_s / coarse_steps as f64;
+        let fine_dt_s = 0.5 * coarse_dt_s;
+        let mut coarse = model.initial_state().expect("state");
+        let mut fine = coarse.clone();
+        let mut max_model_discrepancy = 0.0_f64;
+        let mut max_grid_difference = 0.0_f64;
+        for index in 0..=coarse_steps {
+            let time_s = index as f64 * coarse_dt_s;
+            let reference = reference_at(&model, time_s, &fine);
+            max_model_discrepancy = max_model_discrepancy.max((fine[0] - reference).abs());
+            max_grid_difference = max_grid_difference.max((coarse[0] - fine[0]).abs());
+            if index < coarse_steps {
+                coarse = Rk4
+                    .advance(&model, time_s, &coarse, coarse_dt_s)
+                    .expect("coarse nonlinear step")
+                    .state;
+                for substep in 0..2 {
+                    let fine_time_s = (2 * index + substep) as f64 * fine_dt_s;
+                    fine = Rk4
+                        .advance(&model, fine_time_s, &fine, fine_dt_s)
+                        .expect("fine nonlinear step")
+                        .state;
+                }
+            }
+        }
+        // Case-specific educational comparison budget, over two T0 only.
+        // The positive lower bound records a resolved model discrepancy:
+        // improving RK4 cannot make the nonlinear and linearized models equal.
+        assert!(
+            (1.0e-7..1.0e-6).contains(&max_model_discrepancy),
+            "nonlinear/linearized difference={max_model_discrepancy:e} rad"
+        );
+        // Refinement is checked separately; this difference is a resolution
+        // diagnostic, not a certified bound on either grid's true error.
+        assert!(
+            max_grid_difference < 1.0e-9,
+            "512/1024-step angle difference={max_grid_difference:e} rad"
+        );
+    }
 
     #[test]
     fn zero_angle_remains_at_equilibrium() {
@@ -484,6 +739,16 @@ mod tests {
             ..Default::default()
         });
         assert!(result.is_err());
+    }
+
+    fn reference_at(model: &PendulumModel, time_s: f64, state: &[f64]) -> f64 {
+        model
+            .observe(time_s, state)
+            .expect("finite observations")
+            .iter()
+            .find(|value| value.id == "small_angle_reference")
+            .expect("small-angle reference")
+            .value_si
     }
 
     fn measure_period(model: &PendulumModel, dt_s: f64) -> f64 {
