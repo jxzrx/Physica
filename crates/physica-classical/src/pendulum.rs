@@ -63,16 +63,27 @@ impl PendulumModel {
         }
     }
 
+    /// Finite-amplitude period for release from rest at |theta0| < pi.
+    /// At theta0=0 this returns the small-oscillation limit. Uses the
+    /// complementary modulus directly to avoid cancellation near pi.
+    /// Reference: NIST DLMF 19.8.5, https://dlmf.nist.gov/19.8#E5.
     pub fn exact_period_s(&self) -> Result<f64> {
         let p = self.parameters_typed();
-        let k = (0.5 * p.initial_angle_rad.abs()).sin();
-        let integral = complete_elliptic_k_agm(k)?;
-        Ok(4.0 * (p.length_m / p.gravitational_acceleration_m_s2).sqrt() * integral)
+        let amplitude = p.initial_angle_rad.abs();
+        if amplitude >= std::f64::consts::PI {
+            return Err(PhysicsError::InvalidParameter {
+                key: "initial_angle".into(),
+                reason: "finite-amplitude period requires |theta0| < pi radians".into(),
+            });
+        }
+        let integral = complete_elliptic_k_agm((0.5 * amplitude).cos())?;
+        positive_period(4.0 * period_scale(p) * integral)
     }
 
-    pub fn small_angle_period_s(&self) -> f64 {
+    /// Small-angle limit; returns an error if the result cannot be represented.
+    pub fn small_angle_period_s(&self) -> Result<f64> {
         let p = self.parameters_typed();
-        2.0 * std::f64::consts::PI * (p.length_m / p.gravitational_acceleration_m_s2).sqrt()
+        positive_period(2.0 * std::f64::consts::PI * period_scale(p))
     }
 }
 
@@ -127,8 +138,10 @@ impl OdeModel for PendulumModel {
         validate_state(2, state)?;
         let p = self.parameters_typed();
         let kinetic = 0.5 * p.bob_mass_kg * p.length_m.powi(2) * state[1].powi(2);
-        let potential =
-            p.bob_mass_kg * p.gravitational_acceleration_m_s2 * p.length_m * (1.0 - state[0].cos());
+        let potential = p.bob_mass_kg
+            * p.gravitational_acceleration_m_s2
+            * p.length_m
+            * (2.0 * (0.5 * state[0]).sin().powi(2));
         let energy = kinetic + potential;
         if !energy.is_finite() {
             return Err(PhysicsError::InvalidState(
@@ -225,17 +238,16 @@ fn parameter(
 }
 
 /// Arithmetic-geometric mean evaluation of the complete elliptic integral
-/// K(k), valid for 0 <= k < 1. The physical separatrix at k=1 has infinite
-/// period and is deliberately rejected as an invalid finite-period query.
-fn complete_elliptic_k_agm(k: f64) -> Result<f64> {
-    if !k.is_finite() || !(0.0..1.0).contains(&k) {
+/// K(k) from its complementary modulus k'=cos(|theta0|/2), 0 < k' <= 1.
+fn complete_elliptic_k_agm(complement: f64) -> Result<f64> {
+    if !complement.is_finite() || complement <= 0.0 || complement > 1.0 {
         return Err(PhysicsError::InvalidParameter {
             key: "initial_angle".into(),
             reason: "finite-amplitude period requires |theta0| < pi radians".into(),
         });
     }
     let mut a = 1.0;
-    let mut b = (1.0 - k * k).sqrt();
+    let mut b = complement;
     for _ in 0..64 {
         let next_a = 0.5 * (a + b);
         let next_b = (a * b).sqrt();
@@ -248,6 +260,22 @@ fn complete_elliptic_k_agm(k: f64) -> Result<f64> {
     Err(PhysicsError::Model(
         "elliptic integral AGM did not converge".into(),
     ))
+}
+
+fn period_scale(p: PendulumParameters) -> f64 {
+    // Taking square roots first avoids overflow/underflow in L/g when the
+    // final period is representable, e.g. L=1e200 and g=1e-200.
+    p.length_m.sqrt() / p.gravitational_acceleration_m_s2.sqrt()
+}
+
+fn positive_period(period: f64) -> Result<f64> {
+    if period.is_finite() && period > 0.0 {
+        Ok(period)
+    } else {
+        Err(PhysicsError::InvalidState(
+            "pendulum period is outside the representable positive range".into(),
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -286,11 +314,14 @@ mod tests {
             ..Default::default()
         })
         .expect("valid parameters");
-        assert!(model.exact_period_s().expect("finite period") > model.small_angle_period_s());
+        assert!(
+            model.exact_period_s().expect("finite period")
+                > model.small_angle_period_s().expect("small-angle limit")
+        );
     }
 
     #[test]
-    fn numerical_period_converges_to_finite_amplitude_reference() {
+    fn interpolated_period_regression_at_one_radian() {
         let model = PendulumModel::new(PendulumParameters {
             initial_angle_rad: 1.0,
             ..Default::default()
@@ -304,6 +335,101 @@ mod tests {
             "coarse error {coarse_error:e}, fine error {fine_error:e}"
         );
         assert!(fine_error < 5.0e-5, "fine period error {fine_error:e}");
+    }
+
+    #[test]
+    fn period_query_checks_original_angle_and_near_separatrix() {
+        for angle in [std::f64::consts::PI, -std::f64::consts::PI, 4.0, -4.0, 7.0] {
+            let model = PendulumModel::new(PendulumParameters {
+                initial_angle_rad: angle,
+                ..Default::default()
+            })
+            .expect("ODE accepts finite angles");
+            assert!(model.exact_period_s().is_err());
+        }
+        let model = PendulumModel::new(PendulumParameters {
+            initial_angle_rad: std::f64::consts::PI - 1.0e-8,
+            ..Default::default()
+        })
+        .expect("model");
+        // Independent 70-digit reference from review, for the binary64 angle.
+        let reference = 26.185_212_646_029_616;
+        assert!((model.exact_period_s().expect("finite period") - reference).abs() < 1e-12);
+    }
+
+    #[test]
+    fn periods_handle_representable_extreme_scales_and_reject_overflow() {
+        for (length_m, gravity, scale) in [(1e200, 1e-200, 1e200), (1e-200, 1e200, 1e-200)] {
+            let model = PendulumModel::new(PendulumParameters {
+                length_m,
+                gravitational_acceleration_m_s2: gravity,
+                initial_angle_rad: 1.0,
+                ..Default::default()
+            })
+            .expect("finite positive scales");
+            assert!(
+                (model.small_angle_period_s().expect("period") / scale
+                    - 2.0 * std::f64::consts::PI)
+                    .abs()
+                    < 1e-13
+            );
+            assert!(
+                (model.exact_period_s().expect("period") / scale - 6.699_975_664_370_453).abs()
+                    < 1e-13
+            );
+        }
+        let model = PendulumModel::new(PendulumParameters {
+            length_m: f64::MAX,
+            gravitational_acceleration_m_s2: f64::MIN_POSITIVE,
+            ..Default::default()
+        })
+        .expect("finite parameters");
+        assert!(model.exact_period_s().is_err());
+        assert!(model.small_angle_period_s().is_err());
+    }
+
+    #[test]
+    fn small_nonzero_angle_has_nonzero_potential_energy() {
+        let model = PendulumModel::new(Default::default()).expect("model");
+        let values = model.observe(0.0, &[1e-8, 0.0]).expect("energy");
+        let potential = values
+            .iter()
+            .find(|v| v.id == "potential_energy")
+            .expect("U")
+            .value_si;
+        assert!((potential / 4.903_325e-16 - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn fixed_endpoint_state_refinement_has_fourth_order() {
+        let model = PendulumModel::new(PendulumParameters {
+            initial_angle_rad: 1.0,
+            ..Default::default()
+        })
+        .expect("model");
+        // Independent series reference (70 decimal digits) in the scientific
+        // review. At one quarter-period theta=0 for release from rest.
+        let quarter = 2.139_502_939_337_562 / 4.0;
+        let mut errors = Vec::new();
+        for n in [16, 32, 64] {
+            let h = quarter / n as f64;
+            let mut state = model.initial_state().expect("state");
+            for i in 0..n {
+                state = Rk4
+                    .advance(&model, i as f64 * h, &state, h)
+                    .expect("step")
+                    .state;
+            }
+            errors.push(state[0].abs());
+        }
+        // Asymptotic factor 2^4. The band permits higher-order terms while
+        // distinguishing this from the separate event interpolation test.
+        for pair in errors.windows(2) {
+            assert!(
+                (14.0..18.0).contains(&(pair[0] / pair[1])),
+                "errors: {errors:?}"
+            );
+        }
     }
 
     #[test]

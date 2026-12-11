@@ -2,6 +2,16 @@
 
 **Run started:** 2026-12-11. **Status:** implementation in progress; no release claim.
 
+## Session recovery / Wave 2 integration
+
+- Recovered the exported session and preserved all unfinished source changes on `integrate/session-recovery`.
+- Full workspace `cargo check` and native debug UI build succeeded; 34 tests including 10 rendering/plot tests passed before subsequent additions. Native Wayland window opened and screenshots were actually inspected. The narrow window needed responsive layout changes.
+- Fixed pendulum finite-period domain, complementary-modulus precision near pi, representable extreme period scales, small-angle potential cancellation, and RK4 stage-time validation. Added a three-resolution fixed-endpoint convergence check distinct from event interpolation.
+- Runtime now validates candidates before committing, correlates command completions, identifies resets by generation, shares immutable state, and exposes retained scientific output independently of coalesced previews. Added transactional/backpressure regression tests.
+- Delegated persistence and analysis fixes to isolated worktrees. Imported reports and source from `bb05aba` and `4cadc70`; final Rust checks for this integration are underway. A repeat independent reviewer is checking model/integrator/runtime/UI.
+- Added CSV export of full retained observations with time, units/dimensions, provenance, model/solver versions and SI parameters. UI formatting/writes use a background thread. Final interactive export verification is pending.
+- Corrected an earlier review claim: current Rust `std::fs::rename` documents replacement of existing files on Windows as well as Unix. Windows execution is still untested; no custom unsafe replacement code was added.
+
 ## Initial environment and repository
 
 - Started from an empty, non-Git project folder; initialized a local `main` Git repository.

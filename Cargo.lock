@@ -2548,9 +2548,9 @@ dependencies = [
 name = "physica-ui"
 version = "0.1.0"
 dependencies = [
+ "crossbeam-channel",
  "eframe",
  "egui_plot",
- "physica-analysis",
  "physica-classical",
  "physica-core",
  "physica-project",

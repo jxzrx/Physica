@@ -56,6 +56,15 @@ impl Stepper for Rk4 {
                 "RK4 requires a finite, positive fixed step in seconds".to_owned(),
             ));
         }
+        let middle_time = time_s + 0.5 * dt_s;
+        let end_time = time_s + dt_s;
+        validate_time(middle_time)?;
+        validate_time(end_time)?;
+        if end_time <= time_s {
+            return Err(PhysicsError::InvalidTime(
+                "RK4 step does not advance representable time".into(),
+            ));
+        }
         let dimension = model.metadata().state.len();
         validate_state(dimension, state)?;
 
@@ -71,21 +80,21 @@ impl Stepper for Rk4 {
             trial[i] = state[i] + 0.5 * dt_s * k1[i];
         }
         validate_state(dimension, &trial)?;
-        model.derivative(time_s + 0.5 * dt_s, &trial, &mut k2)?;
+        model.derivative(middle_time, &trial, &mut k2)?;
         validate_derivative(dimension, &k2)?;
 
         for i in 0..dimension {
             trial[i] = state[i] + 0.5 * dt_s * k2[i];
         }
         validate_state(dimension, &trial)?;
-        model.derivative(time_s + 0.5 * dt_s, &trial, &mut k3)?;
+        model.derivative(middle_time, &trial, &mut k3)?;
         validate_derivative(dimension, &k3)?;
 
         for i in 0..dimension {
             trial[i] = state[i] + dt_s * k3[i];
         }
         validate_state(dimension, &trial)?;
-        model.derivative(time_s + dt_s, &trial, &mut k4)?;
+        model.derivative(end_time, &trial, &mut k4)?;
         validate_derivative(dimension, &k4)?;
 
         let next: Vec<f64> = (0..dimension)
@@ -219,6 +228,13 @@ mod tests {
             "coarse={err_coarse}, fine={err_fine}"
         );
         assert!(err_fine < 1.0e-5);
+    }
+
+    #[test]
+    fn rejects_overflowing_or_unrepresentable_stage_times() {
+        let model = Exponential::new(0.0);
+        assert!(Rk4.advance(&model, f64::MAX, &[1.0], f64::MAX).is_err());
+        assert!(Rk4.advance(&model, 1.0e100, &[1.0], 0.01).is_err());
     }
 
     fn run(model: &dyn OdeModel, dt: f64) -> f64 {

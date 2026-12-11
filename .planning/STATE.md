@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 1 foundation; vertical-slice implementation underway. **Git:** local `main` repository. **Build:** Rust 1.100.1 installed; all non-UI crates have passed unit tests and clippy at this checkpoint; full UI workspace build pending.
+**Updated:** 2026-12-11. **Phase:** Wave 2 integration and independent verification. **Git:** `integrate/session-recovery`, based on `d3df57c`; prior uncommitted work preserved. **Build:** Rust 1.100.1; full workspace has compiled and 34 tests passed before the latest CSV/UI integration; final checks pending.
 
 ## Environment
 
@@ -20,10 +20,10 @@
 - `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
 - `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
-- `physica-runtime`: headless fixed-tick session, bounded command/event/snapshot channels, pause/step/reset, output-memory cap; UI snapshots publish the latest observation only to avoid quadratic copying.
+- `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
 - `physica-project`: strict versioned JSON DTO, 8 MiB input cap, model validation, sibling-temp save, round-trip/unknown-field tests.
-- `physica-ui`: executable stub only; not yet a usable UI.
+- `physica-ui`: native workbench with parameter/timestep editing, worker controls, pan/zoom/grid/trajectory, separate angle/energy plots, model notes and JSON open/save. CSV export and responsive layout are being integrated.
 
 ## Current contracts / ownership
 
@@ -31,16 +31,15 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Independently review core/integrator/model/runtime/project code.
-2. Build native egui UI and 2D renderer in path-isolated worktrees.
-3. Connect parameter inspector, runtime controls, graph, education and project open/save into the vertical slice.
-4. Run full workspace tests/clippy, then launch and visually inspect actual UI if renderer opens.
-5. Implement UI integration tests, refine persistence write tests and add CI.
+1. Finish current CSV/UI integration checks and repeat graphical workflow on the updated binary.
+2. Integrate independent repeat review, close remaining findings and update gate statuses.
+3. Integrate prepared native CI workflows (execution on other platforms remains untested).
+4. After the vertical-slice gate, add independently tested oscillator/cooling scenarios.
 
 ## Known blockers / claims
 
 - System package installation is blocked by sudo authentication. Avoid asserting a UI dependency failure until Cargo says what is missing.
 - Non-UI command passed after explicit-dimension DTO and pendulum-period convergence changes: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
-- No app build, UI test, visual verification, release artifact, or signed binary has passed yet.
+- Native debug UI build and Wayland window launch succeeded; initial screenshot was inspected at narrow and maximized sizes. Narrow layout needed improvement. The updated binary still needs interactive run/pause/project/export verification. No release artifact, other-OS execution or signing has been verified.
 - Worktree parallelism should be limited to at most 2 active code agents, no concurrent Cargo compilation. Leave wide review/research tasks independent.
