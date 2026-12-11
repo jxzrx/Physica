@@ -18,6 +18,8 @@ Evidence and limitations: `.planning/reports/pendulum-integration-gate.md`. The 
 
 Oscillators, rigid collision adapter, rotation, 2D typed scene editor; focused 3D viewport only after scenario need and physics contract. Exit: each accepted model has independent analytical/contact references and editor acceptance.
 
+The harmonic/damped/driven oscillator workbench is accepted locally: independent scientific/source reviews, 144 workspace tests and actual native project/full-recording CSV journeys pass. Evidence: `.planning/reports/oscillator-integration-gate.md`. This completes the oscillator scenario; the remaining mechanics/editor scope is still planned.
+
 ## Wave 4 — Physics expansion
 
 N-body, wave and geometric optics as independently scoped modules. Thermodynamics. Each subproject produces one finished experiment before the next begins. GPU optional. Exit per model: physics gate and end-to-end UI scenario.

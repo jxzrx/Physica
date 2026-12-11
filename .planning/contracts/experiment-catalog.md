@@ -1,6 +1,6 @@
 # Next-scenario UI contract — approved by Agent 00
 
-Status: approved 2026-12-11 after local SLICE-04 acceptance. OSC-SCENARIO-01 owns the complete UI scenario; Agent00 owns project dispatch and integration checks. The recovered model has passed 38 classical package tests (22 oscillator tests); independent scientific review is pending.
+Status: approved 2026-12-11 after local SLICE-04 acceptance; implemented and accepted for the documented native Linux workflow. OSC-SCENARIO-01 owns the complete UI scenario; Agent00 owns project dispatch and integration checks. Independent scientific and final UI source reviews pass; execution evidence and limits are in `.planning/reports/oscillator-integration-gate.md`.
 
 Deliver three spring-oscillator templates as complete scenarios alongside the pendulum, using `.planning/contracts/oscillator.md`. Do not begin cooling in parallel.
 

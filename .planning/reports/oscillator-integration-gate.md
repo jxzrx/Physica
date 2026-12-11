@@ -1,6 +1,15 @@
 # Oscillator integration checkpoint — 2026-12-11
 
-Owner Agent00. Headless model science gate accepted in the reviewed scope; complete UI/native scenario still in progress.
+Owner Agent00. **OSC-SCENARIO-01 accepted for the documented native Linux/Wayland workflow.** Headless scientific review and final UI source review pass in their recorded scope. Other Wave 3 features and release/platform gates remain separate.
+
+## Final local acceptance
+
+- Final independent UI review `a3d8c9e` integrated as `73254f6`: B1 resolved, scoped PASS for exact `c832cc7` production source. Source blobs still match the report. Historical request-changes evidence is retained below.
+- All 144 workspace tests, formatting, workspace all-target Clippy and native build passed after B1; the raw recovered log was checked. Fresh post-review UI checks passed 46 unit tests and three workflow integration tests.
+- Rebuilt native process 43324 opened/saved all three exact documented examples, completed their full horizons and exported through actual dialogs. Independent row parsing confirmed 2001/2001/4001 samples, 24012/24012/48012 rows, all twelve finite SI channels and exact project/parameter/reproducibility metadata. Net power displayed on a W axis at 737×926 and 1488×926; compact titles no longer overlap the selector row in the inspected frames.
+- Durable captures, executable/output hashes, desktop steps and verification limits: [oscillator-native-acceptance.md](oscillator-native-acceptance.md). Integration into the original checkout and post-merge checks are the remaining administrative step for this checkpoint.
+
+## Checkpoint history
 
 Recovered Agent03 model commit `3d59628` from its clean isolated worktree and integrated as `eeb6750`. Before integration `cargo test -p physica-classical --locked -j 2 -- --nocapture` passed all 38 tests (22 oscillator, 16 pendulum) on aarch64 Linux with Rust 1.100.1. Contract budgets unchanged. Unforced fixed-endpoint error ratios 15.98–17.36; resonance at h=0.005 s/T=20 s had maxima 1.290177e-7 m and 5.250735e-7 m/s. Energy drift over 10 s was 1.777685e-9 at h=0.005 s and 5.556213e-11 at h=0.0025 s. These are executed implementer-authored tests, not independent review.
 
