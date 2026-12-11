@@ -2,6 +2,14 @@
 
 **Run started:** 2026-12-11. **Status:** implementation in progress; no release claim.
 
+## Current verified checkpoint
+
+- Final recovery integration: 87 workspace tests (86 unit + 1 integration), formatting, clippy with warnings denied and native debug UI build passed. Core/integrators/classical/analysis also compiled for wasm32-unknown-unknown.
+- Independent final review closed REC-01–05 for their named reproductions. See `.planning/reports/recovery-final-review.md`; earlier FAIL reports are historical and superseded only for those rechecked claims.
+- Native Wayland project save/reopen and CSV export succeeded through actual dialogs. CSV independently parsed as 1473 samples / 7365 rows over 0–14.72 s. With Open still visible, simulation/plots advanced from 32.58 to 61.05 s. Cancellation returned control; no unresponsive warning occurred in this run.
+- Background file workflow, project identity and exact optional step limits are integrated. Full Wave 2 exit still needs plot selection and visible analytical comparison. Oscillator/cooling contracts are researched, not implementations.
+- This section supersedes stale next-action/build-status statements in the historical log below. Detailed evidence: `.planning/reports/pendulum-integration-gate.md`.
+
 ## Session recovery / Wave 2 integration
 
 - Recovered the exported session and preserved all unfinished source changes on `integrate/session-recovery`.
@@ -11,6 +19,13 @@
 - Delegated persistence and analysis fixes to isolated worktrees. Imported reports and source from `bb05aba` and `4cadc70`; final Rust checks for this integration are underway. A repeat independent reviewer is checking model/integrator/runtime/UI.
 - Added CSV export of full retained observations with time, units/dimensions, provenance, model/solver versions and SI parameters. UI formatting/writes use a background thread. Final interactive export verification is pending.
 - Corrected an earlier review claim: current Rust `std::fs::rename` documents replacement of existing files on Windows as well as Unix. Windows execution is still untested; no custom unsafe replacement code was added.
+
+### Verified integrations
+
+- `cbe6886`: native pendulum workbench, hardened persistence/analysis, CSV recording export and CI workflow definitions. All 72 workspace unit tests, workspace clippy with warnings denied, and native debug UI build passed.
+- `ecb165c`: repeat review findings REC-01/03 addressed with candidate capacity validation and scaled energy amplitudes; 17 targeted model/runtime tests passed. Scientific workflow integration test passed (100 steps, 101 full observations, 505 CSV data rows, same-build replay). Old reports remain available and are superseded only for explicitly rechecked claims.
+- Actual Wayland run/pause interaction and moving pendulum/trail/plots observed near t=20.27 s. Synchronous file picker caused an unresponsive-app warning; this is an open UI defect assigned to an isolated file-workflow agent, not a GPU or build failure. The test app and chooser were stopped cleanly for replacement.
+- Registry check: 21 unique task IDs, required fields present, no dependency cycles. CI YAML parsed; each pinned action SHA was successfully fetched from its upstream repository. Hosted CI and other-platform tests have not run.
 
 ## Initial environment and repository
 

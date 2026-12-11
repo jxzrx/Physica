@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  wasm-kernels:
+    name: WASM numerical kernel compilation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - run: cargo check -p physica-core -p physica-integrators -p physica-classical -p physica-analysis --target wasm32-unknown-unknown --locked --jobs 2
   quality:
     name: Quality (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

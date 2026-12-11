@@ -175,6 +175,16 @@ pub fn linear_fit(x: &[f64], y: &[f64]) -> Result<LinearFit> {
             "linear fit variance is not resolvable in scaled coordinates".into(),
         ));
     }
+    if x.iter().zip(y).any(|(a, b)| {
+        let a = centered_x(*a);
+        let b = centered_y(*b);
+        a != 0.0 && b != 0.0 && a * b == 0.0
+    }) {
+        return Err(PhysicsError::Model(
+            "linear fit covariance underflow; use a narrower dynamic range or higher precision"
+                .into(),
+        ));
+    }
     let sxy = compensated_sum(
         x.iter()
             .zip(y)
@@ -465,6 +475,22 @@ mod tests {
         assert!((fit.slope - 3.0).abs() < 1e-14);
         assert!((fit.intercept - 2.0).abs() < 1e-14);
         assert!((fit.r_squared - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn fit_rejects_unresolved_scaled_covariance_instead_of_false_zero_slope() {
+        // Exact binary-input slope is 1/(1+2^-800), which rounds to 1. The
+        // normalized covariance products 2^-1200 cannot be represented.
+        let big_x = 2.0_f64.powi(-600);
+        let small_x = 2.0_f64.powi(-1000);
+        let big_y = 2.0_f64.powi(600);
+        let small_y = 2.0_f64.powi(-200);
+        let error = linear_fit(
+            &[-big_x, big_x, 0.0, 0.0, -small_x, small_x],
+            &[0.0, 0.0, -big_y, big_y, -small_y, small_y],
+        )
+        .expect_err("unresolved covariance");
+        assert!(error.to_string().contains("covariance underflow"));
     }
 
     #[test]

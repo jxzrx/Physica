@@ -1,6 +1,6 @@
 # Physica
 
-Physica is a cross-platform interactive environment for scientifically grounded physical simulations. The project is at the beginning of its implementation; this repository currently contains the workspace foundation and the first verified vertical slice in progress.
+Physica is an interactive environment for scientifically grounded physical simulations. The current native workbench runs a nonlinear pendulum with editable SI parameters, worker controls, a pan/zoom view, separate angle/energy plots, JSON projects and CSV scientific output. Verification and further experiments are in progress.
 
 ## Goals
 
@@ -26,3 +26,6 @@ On Linux, the native UI uses eframe/winit; Wayland and X11 development packages 
 ## Project status
 
 See [`DEVELOPMENT.md`](DEVELOPMENT.md), [`NIGHTLY_REPORT.md`](NIGHTLY_REPORT.md), and [`.planning/STATE.md`](.planning/STATE.md). No release, platform, or visual test is claimed until it has actually run.
+
+See the [workbench guide](docs/USER_GUIDE.md) for controls, project semantics and
+the difference between graph previews and complete scientific recordings.

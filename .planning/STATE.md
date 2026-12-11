@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 integration and independent verification. **Git:** `integrate/session-recovery`, based on `d3df57c`; prior uncommitted work preserved. **Build:** Rust 1.100.1; full workspace has compiled and 34 tests passed before the latest CSV/UI integration; final checks pending.
+**Updated:** 2026-12-11. **Phase:** Wave 2 final user-facing acceptance. **Git:** `integrate/session-recovery`; prior work preserved. **Build:** Rust 1.100.1; 87 workspace tests, formatting, clippy and native debug build passed. Core/integrators/classical/analysis WASM compilation passed.
 
 ## Environment
 
@@ -23,7 +23,7 @@
 - `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
 - `physica-project`: strict versioned JSON DTO, 8 MiB input cap, model validation, sibling-temp save, round-trip/unknown-field tests.
-- `physica-ui`: native workbench with parameter/timestep editing, worker controls, pan/zoom/grid/trajectory, separate angle/energy plots, model notes and JSON open/save. CSV export and responsive layout are being integrated.
+- `physica-ui`: native workbench with parameter/timestep editing, worker controls, pan/zoom/grid/trajectory, separate angle/energy plots, model notes, JSON open/save and full-recording CSV. Dialogs and disk work run off the UI thread; open commits identity/path only after worker acknowledgement. Optional step limits and loaded project identity survive save/reopen.
 
 ## Current contracts / ownership
 
@@ -31,23 +31,23 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Integrate `task/ui-file-workflow`: real Wayland testing found synchronous native dialogs block the UI event loop. A background file workflow and draft/ack fix are in progress in `/tmp/opencode/physica-ui-file-workflow`.
-2. Integrate independent repeat review, close remaining findings and update gate statuses.
-3. Integrate prepared native CI workflows (execution on other platforms remains untested).
-4. After the vertical-slice gate, add independently tested oscillator/cooling scenarios.
+1. Finish plot variable selection and visible analytical comparison for the Wave 2 exit.
+2. Recheck the completed user journey and record scoped acceptance; then implement the spring oscillator using the prepared contract.
+3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
+4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
 
 ## Recovery checkpoint
 
-- Last integrated commit: `cbe6886` (native workbench, safe persistence/analysis, full recording CSV, CI definitions). 72 workspace tests, clippy with warnings denied and native debug build passed there.
-- Subsequent targeted model/runtime checks passed (17 tests), including oversized-capacity transaction rejection and tiny-angle/large-mass energy. Full workflow integration test also passed: JSON reopen, 100 worker steps while snapshots coalesce, exact same-build replay and 101 samples/505 CSV data rows.
-- Independent report `.planning/reports/recovery-independent-review.md` confirms period/stage-time fixes; REC-01 and REC-03 were fixed after it, REC-02 is assigned with the nonblocking file workflow. Follow-up review underway.
-- UI screenshot actual running/paused state showed a real pendulum/trail and angle/energy plots at about 20 simulated seconds. Project save triggered compositor unresponsive dialog; the test process/chooser were terminated for replacement. No successful interactive project save/export claim yet.
-- Next-wave oscillator work is documentation/reference research only until pendulum gate passes (`/tmp/opencode/physica-oscillator-contract`).
+- Latest integrated reports: `30b41db` final independent review; `544b572` follow-up. UI fix integrated as `f281521`; oscillator research as `27cd30c`.
+- REC-01–05 are closed for their concrete reproductions. Source hashes, independent reasoning and limitations are in `.planning/reports/recovery-final-review.md`.
+- Actual Wayland save, reopen, CSV success and dialog cancellation passed. The UI and plots continued updating with Open visible (32.58 → 61.05 simulated seconds). Export parsed independently: 1473 samples, 7365 rows, 0–14.72 s, correct SI parameter JSON and simulated labels.
+- Detailed acceptance: `.planning/reports/pendulum-integration-gate.md`. A later maximized capture showed another terminal and is not accepted as Physica visual evidence. The app exited successfully during server restart.
+- Next-wave oscillator work remains a contract until the remaining Wave 2 user-facing criteria pass.
 
 ## Known blockers / claims
 
 - System package installation is blocked by sudo authentication. Avoid asserting a UI dependency failure until Cargo says what is missing.
 - Non-UI command passed after explicit-dimension DTO and pendulum-period convergence changes: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
-- Native debug UI build and Wayland window launch succeeded; initial screenshot was inspected at narrow and maximized sizes. Narrow layout needed improvement. The updated binary still needs interactive run/pause/project/export verification. No release artifact, other-OS execution or signing has been verified.
+- Native debug UI build and the tested Wayland file workflow pass. Plot selection and analytical comparison are still being finished. No release artifact, other-OS execution or signing has been verified.
 - Worktree parallelism should be limited to at most 2 active code agents, no concurrent Cargo compilation. Leave wide review/research tasks independent.

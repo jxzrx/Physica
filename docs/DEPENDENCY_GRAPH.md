@@ -1,5 +1,11 @@
 # Dependency DAG and task graph
 
+The recovery integration checked the actual normal-dependency graph from
+`cargo metadata --no-deps --format-version 1 --locked --offline`: it is acyclic.
+Core/integrators/classical/analysis have no UI, GPU, runtime-worker or project-I/O
+dependency. Runtime's classical dependency is test-only; the graph below uses a
+dotted edge for it. Analysis UI integration remains a future feature.
+
 ## Crate DAG
 
 ```mermaid
@@ -15,12 +21,12 @@ graph TD
   classical --> core
   runtime --> core
   runtime --> integ
-  runtime --> classical
+  runtime -. tests .-> classical
   analysis --> core
   project --> core
   ui --> core
   ui --> runtime
-  ui --> analysis
+  ui --> classical
   ui --> project
 ```
 

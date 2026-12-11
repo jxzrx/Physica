@@ -4,6 +4,8 @@ All notable changes to Physica are recorded here. This project has not made a re
 
 ## Unreleased
 
+- Moved native dialogs and project I/O to background workers; preserve drafts across delayed acknowledgements and preserve loaded identity and optional step limits.
+- Reject invalid CSV reproducibility metadata and unresolved linear-fit covariance underflow; close the five recovery review findings.
 - Created the Rust workspace and initial architecture/scientific quality contracts.
 - Added the native pendulum workbench, parameter/timestep editing, run controls, pan/zoom/trail, separate angle and energy plots, model notes and JSON project workflow.
 - Added full-recording CSV export with units, dimensions, simulated provenance, solver/model versions and SI parameters.
