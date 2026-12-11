@@ -4,6 +4,8 @@ All notable changes to Physica are recorded here. This project has not made a re
 
 ## Unreleased
 
+- Fit long pendulums, refit accepted length changes and adapt fitted views to canvas resizing while preserving manual navigation.
+- Added selectable angle/angular-velocity and energy plots with the model-published small-angle analytical comparison.
 - Moved native dialogs and project I/O to background workers; preserve drafts across delayed acknowledgements and preserve loaded identity and optional step limits.
 - Reject invalid CSV reproducibility metadata and unresolved linear-fit covariance underflow; close the five recovery review findings.
 - Created the Rust workspace and initial architecture/scientific quality contracts.

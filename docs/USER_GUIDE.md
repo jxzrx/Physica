@@ -17,8 +17,11 @@ numerical tick. RESET returns to the authored initial conditions. A completed
 or failed run must be reset before starting again. Numerical time uses the
 chosen timestep; its speed relative to wall-clock time is not an accuracy claim.
 
-Drag the world view to pan; scroll to zoom around the pointer; Fit view recenters
-the pendulum. The angle and energy graphs use separate axes and units. Their
+Drag the world view to pan; scroll to zoom around the pointer. Fit view centers
+the pivot and fits the full swing, including long pendulums such as 100 m. The
+fitted view adapts to window and panel resizing. Applying or opening a changed
+length fits it automatically; manual pan/zoom otherwise remains in place until
+you choose Fit view. The angle and energy graphs use separate axes and units. Their
 bounded previews can skip worker samples. Select angle or angular velocity and
 total, kinetic or potential energy in the plot controls. The optional small-angle
 overlay compares the nonlinear numerical angle with the analytical linearized

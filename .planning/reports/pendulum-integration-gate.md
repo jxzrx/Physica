@@ -1,5 +1,19 @@
 # Pendulum integration checkpoint — 2026-12-11
 
+## Final local Wave 2 acceptance
+
+**SLICE-04 accepted for the documented native Linux/Wayland pendulum workflow.** Source correction `6794291`, independent camera review `a35eba4`, comparison review `9a76f2d`. The source scene blob `2cc152d6346ed1c347c18cb02897c3403ed8de49` matches the reviewed correction. No physical equations or project schema changed in the camera fix.
+
+- Targeted `cargo test -p physica-ui --locked -j 2 scene_view::tests`: all 12 scene tests passed. Four new regressions use actual egui frames, runtime 1 → 100 → 0.5 m configurations, drag/wheel/Fit input, resizing, glyph containment and pointer anchoring.
+- `cargo test --workspace --locked -j 2`: **104 tests passed** (103 unit + 1 scientific workflow integration test).
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -j 2 -- -D warnings`, `cargo build -p physica-ui --locked -j 2` passed. Builds used the original shared target directory, one Cargo command at a time.
+- Actual rebuilt native app, PID 25470: 100 m pendulum and full rod/bob visible in a 717×926 logical-point window. Maximizing to 1478×926 refitted the canvas while the run continued; the bob and trail stayed inside it. The metre grid/scale, angle/reference curves and angular-velocity history were inspected.
+- Opening the authored 0.5 m test project through the native chooser reset the runtime and automatically fitted the short pendulum. The status explicitly showed the opened path and L=0.5 m. The 100 m project was reopened afterwards for the user's continued use.
+- Durable inspected native captures: [100 m](../../docs/verification/pendulum-camera-100m.png), [0.5 m after opening](../../docs/verification/pendulum-camera-half-metre.png). The additional narrow capture `/tmp/opencode/physica-camera-100m-fixed.png` is temporary evidence. Other temporary captures containing a chooser are not used as geometry acceptance evidence.
+- Independent source/Python camera checks found no blocking defect; they remain separate from the Rust/native results above. Comparison scientific limits are unchanged. Manual camera lifecycle and Fit-button restoration were exercised through actual egui input tests; this report does not claim every native pointer interaction was manually repeated.
+
+This acceptance opens the next prepared spring-oscillator task. It makes no stable-release, Windows/macOS, signing, browser-UI, universal solver accuracy or full-process memory claim. Earlier in-progress statements below describe historical checkpoints and are superseded by this section.
+
 ## Recovered comparison / selector checkpoint
 
 Continuation worktree: `/tmp/opencode/physica-wave3-completion`, branch `integrate/wave3-completion`, recovered product `0ddfae0`. The original `/home/convulsive/Documents/Default Project` and its uncommitted README edit were preserved. Independent review `7e67159` was recovered from its reviewer branch and integrated as `9a76f2d`. All 15 source SHA-256 values in `pendulum-comparison-review.md` were checked against this continuation and matched.

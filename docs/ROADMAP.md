@@ -8,9 +8,11 @@ Verified current host/toolchain, researched exact egui and physics dependency me
 
 Workspace; core quantity/schema contracts; integrator interface and RK4; typed nonlinear pendulum; worker API; project v1; test gates; OLED design system. Exit: headless model+integrator analytic and convergence tests, runtime queue/stop tests, round-trip persistence tests pass; independent reviewer signs off equation and API contract.
 
-## Wave 2 — Vertical slice (integration and verification)
+## Wave 2 — Vertical slice (accepted for the tested Linux workflow)
 
 End-to-end pendulum: load experiment, edit values, run/pause/step, see motion and graph, compare analytical small-angle reference, save/open project, export visibly simulated results. Exit: scripted UI user path and independent Physics/Architecture/UX/Integration gates pass on actual available display host.
+
+Evidence and limitations: `.planning/reports/pendulum-integration-gate.md`. The final camera correction includes 104 passing workspace tests and actual long/short-length native rendering. Other platforms and stable release gates remain separate.
 
 ## Wave 3 — Mechanics & editor
 

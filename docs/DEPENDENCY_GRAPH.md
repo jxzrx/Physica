@@ -67,4 +67,4 @@ graph TD
   V1 --> VF --> V4
 ```
 
-Remaining Wave 2 path: `VIEW-FIT-01 + PLOT-SELECT-01 acceptance → SLICE-04`. PEND-COMP-01 has independent scoped scientific approval. CI-01 is independent of the slice; release artifacts additionally depend on performance and release gates. Validate the machine-readable registry with `python3 scripts/check_planning.py`. Independent analysis/project work begins after core contract approval. A numerical gate or missing dependency must not block unrelated documentation, accessibility design, or reference-test review.
+Wave 2 path `VIEW-FIT-01 + PLOT-SELECT-01 → SLICE-04` is accepted for the documented native Linux workflow. Next prepared model task: `SLICE-04 → OSC-MODEL-01`, followed by its own scientific/UI/project acceptance. CI-01 is independent of the slice; release artifacts additionally depend on performance and release gates. Validate the machine-readable registry with `python3 scripts/check_planning.py`. Independent analysis/project work begins after core contract approval. A numerical gate or missing dependency must not block unrelated documentation, accessibility design, or reference-test review.
