@@ -4,6 +4,8 @@
 
 Published registry metadata and official documentation were reviewed on 2026-12-11. This verifies declared versions/features/manifest constraints only; the workspace lockfile, compilation, platform runtime, and release artifacts are separately tested and must not be inferred from metadata.
 
+The recovered workspace has now passed Linux aarch64 native compilation and a Wayland window launch on Rust 1.100.1. `cargo tree -i wgpu --locked --offline` resolves one WGPU 30.0.2 through egui-wgpu/eframe 0.38.0. Workspace tests and clippy have passed at integration `cbe6886`. The declared Rust 1.95 floor, X11 launch, WASM, Windows and macOS still require their own checks. Native rfd dialogs initially blocked the UI event loop; the file workflow is being moved to background execution.
+
 ## Current workspace selection
 
 | Role | Selection | Rationale / evidence |

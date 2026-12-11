@@ -1,6 +1,6 @@
 # Delivery roadmap
 
-## Wave 0 — Discovery (partially completed)
+## Wave 0 — Discovery (native baseline completed)
 
 Verified current host/toolchain, researched exact egui and physics dependency metadata, documented platform limitations, and independently reviewed numerical/runtime architecture. Exit: lockfile resolves, native minimal-window build and core test both succeed; unsupported target facts and toolchain floor recorded.
 
@@ -8,7 +8,7 @@ Verified current host/toolchain, researched exact egui and physics dependency me
 
 Workspace; core quantity/schema contracts; integrator interface and RK4; typed nonlinear pendulum; worker API; project v1; test gates; OLED design system. Exit: headless model+integrator analytic and convergence tests, runtime queue/stop tests, round-trip persistence tests pass; independent reviewer signs off equation and API contract.
 
-## Wave 2 — Vertical slice (next)
+## Wave 2 — Vertical slice (integration and verification)
 
 End-to-end pendulum: load experiment, edit values, run/pause/step, see motion and graph, compare analytical small-angle reference, save/open project, export visibly simulated results. Exit: scripted UI user path and independent Physics/Architecture/UX/Integration gates pass on actual available display host.
 

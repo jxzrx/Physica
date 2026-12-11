@@ -5,4 +5,8 @@ All notable changes to Physica are recorded here. This project has not made a re
 ## Unreleased
 
 - Created the Rust workspace and initial architecture/scientific quality contracts.
-- Began the pendulum vertical slice; implementation and verification status are tracked in `.planning/tasks.json` and `NIGHTLY_REPORT.md`.
+- Added the native pendulum workbench, parameter/timestep editing, run controls, pan/zoom/trail, separate angle and energy plots, model notes and JSON project workflow.
+- Added full-recording CSV export with units, dimensions, simulated provenance, solver/model versions and SI parameters.
+- Hardened runtime transactions, command acknowledgements, reset generations, recording limits, project replacement and bounded loading.
+- Corrected pendulum reference precision near the separatrix, extreme scale handling, small-angle energy evaluation and RK4 stage-time validation.
+- Added numerical/reference, file failure/concurrency and UI/headless workflow tests. Independent gate status is tracked in `.planning/tasks.json` and `NIGHTLY_REPORT.md`.

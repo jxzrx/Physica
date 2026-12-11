@@ -31,10 +31,18 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Finish current CSV/UI integration checks and repeat graphical workflow on the updated binary.
+1. Integrate `task/ui-file-workflow`: real Wayland testing found synchronous native dialogs block the UI event loop. A background file workflow and draft/ack fix are in progress in `/tmp/opencode/physica-ui-file-workflow`.
 2. Integrate independent repeat review, close remaining findings and update gate statuses.
 3. Integrate prepared native CI workflows (execution on other platforms remains untested).
 4. After the vertical-slice gate, add independently tested oscillator/cooling scenarios.
+
+## Recovery checkpoint
+
+- Last integrated commit: `cbe6886` (native workbench, safe persistence/analysis, full recording CSV, CI definitions). 72 workspace tests, clippy with warnings denied and native debug build passed there.
+- Subsequent targeted model/runtime checks passed (17 tests), including oversized-capacity transaction rejection and tiny-angle/large-mass energy. Full workflow integration test also passed: JSON reopen, 100 worker steps while snapshots coalesce, exact same-build replay and 101 samples/505 CSV data rows.
+- Independent report `.planning/reports/recovery-independent-review.md` confirms period/stage-time fixes; REC-01 and REC-03 were fixed after it, REC-02 is assigned with the nonblocking file workflow. Follow-up review underway.
+- UI screenshot actual running/paused state showed a real pendulum/trail and angle/energy plots at about 20 simulated seconds. Project save triggered compositor unresponsive dialog; the test process/chooser were terminated for replacement. No successful interactive project save/export claim yet.
+- Next-wave oscillator work is documentation/reference research only until pendulum gate passes (`/tmp/opencode/physica-oscillator-contract`).
 
 ## Known blockers / claims
 

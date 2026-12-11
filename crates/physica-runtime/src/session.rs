@@ -381,11 +381,17 @@ fn validate_observation(
             "observation metadata exceeds memory limit".into(),
         ));
     }
-    Ok(ObservationSample {
+    let sample = ObservationSample {
         time_s,
         values,
         provenance: DataProvenance::Simulated,
-    })
+    };
+    if observation_bytes(&sample) > MAX_RETAINED_BYTES {
+        return Err(PhysicsError::Model(
+            "initial observation exceeds the 64 MiB retained-data budget".into(),
+        ));
+    }
+    Ok(sample)
 }
 
 fn observation_bytes(sample: &ObservationSample) -> usize {
@@ -460,5 +466,79 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first.state, &duplicate.state));
         session.reset().expect("reset");
         assert_ne!(session.snapshot().generation, first.generation);
+    }
+
+    #[test]
+    fn oversized_capacity_reconfiguration_and_reset_are_transactional() {
+        use physica_core::{ModelMetadata, Observable, OdeModel, ParameterSet};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+        struct ReservedOutput {
+            inner: PendulumModel,
+            reserve: Arc<AtomicBool>,
+        }
+        impl OdeModel for ReservedOutput {
+            fn metadata(&self) -> &ModelMetadata {
+                self.inner.metadata()
+            }
+            fn parameters(&self) -> &ParameterSet {
+                self.inner.parameters()
+            }
+            fn with_parameters(
+                &self,
+                parameters: ParameterSet,
+            ) -> physica_core::Result<Box<dyn OdeModel>> {
+                let p = self.inner.parameters_typed();
+                let inner = PendulumModel::new(PendulumParameters {
+                    length_m: parameters.get("length").unwrap_or(p.length_m),
+                    ..p
+                })?;
+                Ok(Box::new(Self {
+                    inner,
+                    reserve: self.reserve.clone(),
+                }))
+            }
+            fn initial_state(&self) -> physica_core::Result<Vec<f64>> {
+                self.inner.initial_state()
+            }
+            fn derivative(&self, t: f64, y: &[f64], out: &mut [f64]) -> physica_core::Result<()> {
+                self.inner.derivative(t, y, out)
+            }
+            fn observe(&self, t: f64, y: &[f64]) -> physica_core::Result<Vec<Observable>> {
+                let mut values = self.inner.observe(t, y)?;
+                if self.reserve.load(Ordering::Relaxed) {
+                    let mut label = String::with_capacity(65 * 1024 * 1024);
+                    label.push('x');
+                    values[0].label = label;
+                }
+                Ok(values)
+            }
+        }
+        let reserve = Arc::new(AtomicBool::new(false));
+        let model = ReservedOutput {
+            inner: PendulumModel::new(Default::default()).expect("model"),
+            reserve: reserve.clone(),
+        };
+        let mut session = SimulationSession::new(Box::new(model), 0.01, None).expect("session");
+        session.step_once().expect("step");
+        let before = session.snapshot();
+        let history = session.observations().to_vec();
+        reserve.store(true, Ordering::Relaxed);
+        assert!(
+            session
+                .update_parameters((*before.parameters).clone())
+                .is_err()
+        );
+        assert!(session.reset().is_err());
+        assert!(session.step_once().is_err());
+        let after = session.snapshot();
+        assert_eq!(after.generation, before.generation);
+        assert_eq!(after.revision, before.revision);
+        assert_eq!(after.time_s, before.time_s);
+        assert_eq!(after.state, before.state);
+        assert_eq!(after.latest_sample, before.latest_sample);
+        assert_eq!(session.observations(), history);
     }
 }

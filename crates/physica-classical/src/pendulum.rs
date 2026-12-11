@@ -137,12 +137,26 @@ impl OdeModel for PendulumModel {
         validate_time(time_s)?;
         validate_state(2, state)?;
         let p = self.parameters_typed();
-        let kinetic = 0.5 * p.bob_mass_kg * p.length_m.powi(2) * state[1].powi(2);
-        let potential = p.bob_mass_kg
-            * p.gravitational_acceleration_m_s2
-            * p.length_m
-            * (2.0 * (0.5 * state[0]).sin().powi(2));
+        // Form energy amplitudes before squaring: sqrt(m) L omega / sqrt(2)
+        // and sqrt(2 m g L) sin(theta/2). This avoids squaring tiny angles
+        // before applying a large mass, and avoids forming L² prematurely.
+        let kinetic_amplitude =
+            std::f64::consts::FRAC_1_SQRT_2 * p.bob_mass_kg.sqrt() * p.length_m * state[1];
+        let potential_amplitude = std::f64::consts::SQRT_2
+            * p.bob_mass_kg.sqrt()
+            * (0.5 * state[0]).sin()
+            * p.gravitational_acceleration_m_s2.sqrt()
+            * p.length_m.sqrt();
+        let kinetic = kinetic_amplitude.powi(2);
+        let potential = potential_amplitude.powi(2);
         let energy = kinetic + potential;
+        if (kinetic == 0.0 && state[1] != 0.0)
+            || (potential == 0.0 && (0.5 * state[0]).sin() != 0.0)
+        {
+            return Err(PhysicsError::InvalidState(
+                "pendulum energy underflow; rescale the model parameters".into(),
+            ));
+        }
         if !energy.is_finite() {
             return Err(PhysicsError::InvalidState(
                 "pendulum energy is non-finite".into(),
@@ -398,6 +412,26 @@ mod tests {
             .expect("U")
             .value_si;
         assert!((potential / 4.903_325e-16 - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn energy_scales_before_squaring_tiny_angles_or_velocities() {
+        let model = PendulumModel::new(PendulumParameters {
+            bob_mass_kg: 1e200,
+            initial_angle_rad: 1e-200,
+            ..Default::default()
+        })
+        .expect("model");
+        let values = model.observe(0.0, &[1e-200, 1e-200]).expect("energy");
+        let get = |id| {
+            values
+                .iter()
+                .find(|v| v.id == id)
+                .expect("observable")
+                .value_si
+        };
+        assert!((get("potential_energy") / 4.903_325e-200 - 1.0).abs() < 1e-14);
+        assert!((get("kinetic_energy") / 5e-201 - 1.0).abs() < 1e-14);
     }
 
     #[test]

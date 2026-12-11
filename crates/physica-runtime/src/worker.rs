@@ -257,10 +257,25 @@ mod tests {
     fn shutdown_interrupts_full_event_queue() {
         let model = PendulumModel::new(Default::default()).expect("model");
         let handle = spawn_runtime(Box::new(model), 0.01, None).expect("worker");
-        // Drive more completions than the UI event capacity without consuming.
-        for _ in 0..100 {
-            let _ = handle.try_command(RuntimeCommand::Pause);
+        // Establish fullness explicitly; a burst alone can fail to schedule
+        // the worker before shutdown and never exercise event backpressure.
+        for _ in 0..32 {
+            loop {
+                match handle.try_command(RuntimeCommand::Pause) {
+                    Ok(_) => break,
+                    Err(CommandError::Busy) => thread::yield_now(),
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
         }
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while handle.events.len() < 32 && std::time::Instant::now() < deadline {
+            thread::yield_now();
+        }
+        assert_eq!(handle.events.len(), 32);
+        handle
+            .try_command(RuntimeCommand::Pause)
+            .expect("command behind full events");
         let (done_tx, done_rx) = bounded(1);
         thread::spawn(move || {
             handle.shutdown();
