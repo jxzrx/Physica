@@ -14,8 +14,12 @@
 //! by the UI; coalescing means it is not a complete scientific trajectory.
 //! Straight joins between preview points are visual guides, not interpolation
 //! supplied by the numerical solver. Bob and pivot glyph sizes are in points,
-//! not physical radii. Scale is limited to 8–2000 points/metre; extreme lengths
-//! can require panning or exceed the renderer's finite coordinate range.
+//! not physical radii. The fitted camera encloses the full swing with glyph
+//! margin; dragging/zooming selects a manual camera until Fit view or a changed
+//! accepted length restores fitting. Scale uses positive finite f64 points/metre
+//! with an upper limit of 2000 and no artificial lower limit. A canvas smaller
+//! than the glyph margin cannot enclose the glyphs. Unrepresentable grid ticks
+//! are omitted; finite screen-coordinate limits still apply in manual views.
 //! Runtime generations clear trails across resets, including coalesced resets.
 
 use std::{collections::VecDeque, sync::Arc};
@@ -29,9 +33,9 @@ use physica_runtime::{RunState, SimulationSnapshot};
 
 const PENDULUM_MODEL_ID: &str = "classical.simple-pendulum";
 const TRAIL_CAPACITY: usize = 512;
-const INITIAL_POINTS_PER_METER: f32 = 140.0;
-const MIN_POINTS_PER_METER: f32 = 8.0;
-const MAX_POINTS_PER_METER: f32 = 2_000.0;
+const INITIAL_POINTS_PER_METER: f64 = 140.0;
+const MAX_POINTS_PER_METER: f64 = 2_000.0;
+const FIT_GLYPH_MARGIN_POINTS: f64 = 16.0;
 const MAX_PAN_POINTS: f32 = 1_000_000.0;
 const MAX_SCREEN_COORDINATE: f64 = 10_000_000.0;
 const MAX_GRID_LINES_PER_AXIS: f64 = 80.0;
@@ -51,14 +55,15 @@ struct Palette {
 #[derive(Debug)]
 pub struct SceneView {
     generation: Option<u64>,
-    points_per_meter: f32,
+    points_per_meter: f64,
     pan: Vec2,
     trail: VecDeque<[f64; 2]>,
     last_revision: Option<u64>,
     last_time_s: Option<f64>,
     last_parameters: Option<Arc<ParameterSet>>,
     last_model: Option<Arc<ModelMetadata>>,
-    fitted_initial_scene: bool,
+    fitted: bool,
+    last_length_m: Option<f64>,
 }
 
 impl Default for SceneView {
@@ -72,7 +77,8 @@ impl Default for SceneView {
             last_time_s: None,
             last_parameters: None,
             last_model: None,
-            fitted_initial_scene: false,
+            fitted: true,
+            last_length_m: None,
         }
     }
 }
@@ -95,16 +101,23 @@ impl SceneView {
         let height = finite_or(available.y, 360.0);
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::drag());
 
-        if let Some(scene) = scene
-            && (fit_requested || !self.fitted_initial_scene)
-        {
-            let scale = (0.38 * f64::from(rect.width().min(rect.height())) / scene.length_m).clamp(
-                f64::from(MIN_POINTS_PER_METER),
-                f64::from(MAX_POINTS_PER_METER),
-            );
-            self.points_per_meter = scale as f32;
-            self.pan = Vec2::ZERO;
-            self.fitted_initial_scene = true;
+        if let Some(scene) = scene {
+            if fit_requested || self.last_length_m != Some(scene.length_m) {
+                self.fitted = true;
+            }
+            if self.fitted {
+                // Recompute from the actual canvas every frame in fit mode, so
+                // a resize needs no separate size cache or invalidation path.
+                let shortest_side = f64::from(rect.width().min(rect.height()));
+                let radius_points =
+                    (0.38 * shortest_side).min(0.5 * shortest_side - FIT_GLYPH_MARGIN_POINTS);
+                let scale = (radius_points / scene.length_m).min(MAX_POINTS_PER_METER);
+                if scale.is_finite() && scale > 0.0 {
+                    self.points_per_meter = scale;
+                    self.pan = Vec2::ZERO;
+                }
+            }
+            self.last_length_m = Some(scene.length_m);
         }
         self.handle_interaction(ui, rect, &response);
 
@@ -165,6 +178,7 @@ impl SceneView {
             // egui 0.38 returns the per-frame displacement in layer point units.
             let delta = response.drag_delta();
             if delta.x.is_finite() && delta.y.is_finite() {
+                self.fitted = false;
                 self.pan += delta;
                 self.pan.x = self.pan.x.clamp(-MAX_PAN_POINTS, MAX_PAN_POINTS);
                 self.pan.y = self.pan.y.clamp(-MAX_PAN_POINTS, MAX_PAN_POINTS);
@@ -188,21 +202,30 @@ impl SceneView {
             return;
         }
         let old_scale = self.points_per_meter;
-        let zoom_factor = 1.1_f32.powf((scroll_y / 80.0).clamp(-20.0, 20.0));
-        let new_scale = (old_scale * zoom_factor).clamp(MIN_POINTS_PER_METER, MAX_POINTS_PER_METER);
-        if !new_scale.is_finite() || new_scale == old_scale {
+        let zoom_factor = 1.1_f64.powf((f64::from(scroll_y) / 80.0).clamp(-20.0, 20.0));
+        let new_scale = (old_scale * zoom_factor).min(MAX_POINTS_PER_METER);
+        if !new_scale.is_finite() || new_scale <= 0.0 || scroll_y == 0.0 {
+            return;
+        }
+        self.fitted = false;
+        if new_scale == old_scale {
             return;
         }
 
         let center = rect.center();
-        let world_x = (pointer.x - center.x - self.pan.x) / old_scale;
-        let world_y = -(pointer.y - center.y - self.pan.y) / old_scale;
+        // Use the scale ratio rather than an inverse world transform: at very
+        // small scales the world coordinate under the pointer may overflow f64,
+        // even though its screen offset and the zoomed offset are both finite.
+        let ratio = new_scale / old_scale;
+        let offset_x = f64::from(pointer.x) - f64::from(center.x);
+        let offset_y = f64::from(pointer.y) - f64::from(center.y);
+        let pan_limit = f64::from(MAX_PAN_POINTS);
         self.pan = vec2(
-            pointer.x - center.x - world_x * new_scale,
-            pointer.y - center.y + world_y * new_scale,
+            (offset_x - (offset_x - f64::from(self.pan.x)) * ratio).clamp(-pan_limit, pan_limit)
+                as f32,
+            (offset_y - (offset_y - f64::from(self.pan.y)) * ratio).clamp(-pan_limit, pan_limit)
+                as f32,
         );
-        self.pan.x = self.pan.x.clamp(-MAX_PAN_POINTS, MAX_PAN_POINTS);
-        self.pan.y = self.pan.y.clamp(-MAX_PAN_POINTS, MAX_PAN_POINTS);
         self.points_per_meter = new_scale;
     }
 
@@ -269,50 +292,10 @@ impl SceneView {
     }
 
     fn paint_grid(&self, painter: &egui::Painter, rect: Rect, palette: Palette) {
-        let scale = f64::from(self.points_per_meter);
+        let scale = self.points_per_meter;
         let center = rect.center();
         let origin_x = f64::from(center.x) + f64::from(self.pan.x);
         let origin_y = f64::from(center.y) + f64::from(self.pan.y);
-        let left_m = (f64::from(rect.left()) - origin_x) / scale;
-        let right_m = (f64::from(rect.right()) - origin_x) / scale;
-        let bottom_m = -(f64::from(rect.bottom()) - origin_y) / scale;
-        let top_m = -(f64::from(rect.top()) - origin_y) / scale;
-
-        let minimum_step = (72.0 / scale)
-            .max((right_m - left_m).abs() / MAX_GRID_LINES_PER_AXIS)
-            .max((top_m - bottom_m).abs() / MAX_GRID_LINES_PER_AXIS);
-        let Some(step_m) = nice_step_at_least(minimum_step) else {
-            return;
-        };
-
-        let first_x = (left_m / step_m).floor();
-        let last_x = (right_m / step_m).ceil();
-        let first_y = (bottom_m / step_m).floor();
-        let last_y = (top_m / step_m).ceil();
-        let count_x = (last_x - first_x).clamp(0.0, MAX_GRID_LINES_PER_AXIS);
-        let count_y = (last_y - first_y).clamp(0.0, MAX_GRID_LINES_PER_AXIS);
-
-        for index in 0..=count_x as usize {
-            let x_m = (first_x + index as f64) * step_m;
-            let Some(x) = world_to_screen(rect, self.pan, self.points_per_meter, [x_m, 0.0]) else {
-                continue;
-            };
-            painter.line_segment(
-                [pos2(x.x, rect.top()), pos2(x.x, rect.bottom())],
-                Stroke::new(1.0, palette.grid),
-            );
-        }
-        for index in 0..=count_y as usize {
-            let y_m = (first_y + index as f64) * step_m;
-            let Some(y) = world_to_screen(rect, self.pan, self.points_per_meter, [0.0, y_m]) else {
-                continue;
-            };
-            painter.line_segment(
-                [pos2(rect.left(), y.y), pos2(rect.right(), y.y)],
-                Stroke::new(1.0, palette.grid),
-            );
-        }
-
         let origin = world_to_screen(rect, self.pan, self.points_per_meter, [0.0, 0.0]);
         if let Some(origin) = origin {
             if origin.y >= rect.top() && origin.y <= rect.bottom() {
@@ -327,6 +310,55 @@ impl SceneView {
                     Stroke::new(1.25, palette.muted),
                 );
             }
+        }
+
+        // A very large fitted swing can put viewport edges outside f64's world
+        // range. Bound tick coordinates, not the camera scale, and keep axes
+        // visible even if no finite metre interval can be represented.
+        let left_m = ((f64::from(rect.left()) - origin_x) / scale).clamp(-f64::MAX, f64::MAX);
+        let right_m = ((f64::from(rect.right()) - origin_x) / scale).clamp(-f64::MAX, f64::MAX);
+        let bottom_m = (-(f64::from(rect.bottom()) - origin_y) / scale).clamp(-f64::MAX, f64::MAX);
+        let top_m = (-(f64::from(rect.top()) - origin_y) / scale).clamp(-f64::MAX, f64::MAX);
+
+        let minimum_step = (72.0 / scale)
+            .max((f64::from(rect.width()) / MAX_GRID_LINES_PER_AXIS) / scale)
+            .max((f64::from(rect.height()) / MAX_GRID_LINES_PER_AXIS) / scale);
+        let Some(step_m) = nice_step_at_least(minimum_step) else {
+            return;
+        };
+
+        let first_x = (left_m / step_m).floor();
+        let last_x = (right_m / step_m).ceil();
+        let first_y = (bottom_m / step_m).floor();
+        let last_y = (top_m / step_m).ceil();
+        let count_x = (last_x - first_x).clamp(0.0, MAX_GRID_LINES_PER_AXIS);
+        let count_y = (last_y - first_y).clamp(0.0, MAX_GRID_LINES_PER_AXIS);
+
+        for index in 0..=count_x as usize {
+            let x_m = (first_x + index as f64) * step_m;
+            if x_m == 0.0 {
+                continue; // Keep the stronger axis stroke drawn above.
+            }
+            let Some(x) = world_to_screen(rect, self.pan, self.points_per_meter, [x_m, 0.0]) else {
+                continue;
+            };
+            painter.line_segment(
+                [pos2(x.x, rect.top()), pos2(x.x, rect.bottom())],
+                Stroke::new(1.0, palette.grid),
+            );
+        }
+        for index in 0..=count_y as usize {
+            let y_m = (first_y + index as f64) * step_m;
+            if y_m == 0.0 {
+                continue;
+            }
+            let Some(y) = world_to_screen(rect, self.pan, self.points_per_meter, [0.0, y_m]) else {
+                continue;
+            };
+            painter.line_segment(
+                [pos2(rect.left(), y.y), pos2(rect.right(), y.y)],
+                Stroke::new(1.0, palette.grid),
+            );
         }
 
         let label_y = rect.bottom() - 8.0;
@@ -575,7 +607,7 @@ fn pendulum_bob_world_m(length_m: f64, angle_rad: f64) -> Option<[f64; 2]> {
 fn world_to_screen(
     rect: Rect,
     pan: Vec2,
-    points_per_meter: f32,
+    points_per_meter: f64,
     world_m: [f64; 2],
 ) -> Option<Pos2> {
     if !points_per_meter.is_finite()
@@ -587,8 +619,8 @@ fn world_to_screen(
         return None;
     }
     let center = rect.center();
-    let x = f64::from(center.x) + f64::from(pan.x) + world_m[0] * f64::from(points_per_meter);
-    let y = f64::from(center.y) + f64::from(pan.y) - world_m[1] * f64::from(points_per_meter);
+    let x = f64::from(center.x) + f64::from(pan.x) + world_m[0] * points_per_meter;
+    let y = f64::from(center.y) + f64::from(pan.y) - world_m[1] * points_per_meter;
     if !x.is_finite()
         || !y.is_finite()
         || x.abs() > MAX_SCREEN_COORDINATE
@@ -650,7 +682,10 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
 mod tests {
     use std::sync::Arc;
 
-    use eframe::egui::{Rect, pos2, vec2};
+    use eframe::egui::{
+        self, Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Shape, Vec2, pos2,
+        vec2,
+    };
     use physica_classical::{PendulumModel, PendulumParameters};
     use physica_runtime::{SimulationSession, SimulationSnapshot};
 
@@ -660,10 +695,133 @@ mod tests {
     };
 
     fn snapshot() -> SimulationSnapshot {
+        session().snapshot()
+    }
+
+    fn session() -> SimulationSession {
         let model = PendulumModel::new(PendulumParameters::default()).expect("valid model");
-        SimulationSession::new(Box::new(model), 0.01, None)
-            .expect("valid session")
-            .snapshot()
+        SimulationSession::new(Box::new(model), 0.01, None).expect("valid session")
+    }
+
+    fn configure(session: &mut SimulationSession, values: &[(&str, f64)]) {
+        let snapshot = session.snapshot();
+        let mut parameters = (*snapshot.parameters).clone();
+        for &(key, value) in values {
+            parameters
+                .set_from_metadata(&snapshot.model_metadata, key, value)
+                .expect("valid test parameter");
+        }
+        session
+            .configure(parameters, 0.01, None)
+            .expect("accepted runtime configuration");
+    }
+
+    struct SceneFrame {
+        canvas: Rect,
+        fit_button: Pos2,
+        pivot: Pos2,
+        bob: Pos2,
+        axes: usize,
+        grid_lines: usize,
+    }
+
+    fn render_frame(
+        context: &Context,
+        scene: &mut SceneView,
+        snapshot: &SimulationSnapshot,
+        size: Vec2,
+        events: Vec<Event>,
+    ) -> SceneFrame {
+        let output = context.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| scene.ui(ui, Some(snapshot)),
+        );
+        let mut canvas = None;
+        let mut fit_button = None;
+        let mut pivot = None;
+        let mut bob = None;
+        let mut axes = 0;
+        let mut grid_lines = 0;
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                // The canvas border is the last rectangle painted by SceneView.
+                Shape::Rect(rect) => canvas = Some(rect.rect),
+                Shape::Text(text) if text.galley.text() == "Fit view" => {
+                    fit_button = Some(text.pos + text.galley.size() * 0.5);
+                }
+                Shape::Circle(circle) if circle.radius == 4.0 => pivot = Some(circle.center),
+                Shape::Circle(circle) if circle.radius == 10.0 => bob = Some(circle.center),
+                Shape::LineSegment { points, stroke } => {
+                    assert!(
+                        points
+                            .iter()
+                            .all(|point| point.x.is_finite() && point.y.is_finite())
+                    );
+                    if stroke.width == 1.25 {
+                        axes += 1;
+                    }
+                    if stroke.width == 1.0 {
+                        grid_lines += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        output.drop_without_applying_deltas();
+        SceneFrame {
+            canvas: canvas.expect("painted canvas"),
+            fit_button: fit_button.expect("painted Fit view button"),
+            pivot: pivot.expect("painted pivot glyph"),
+            bob: bob.expect("painted bob glyph"),
+            axes,
+            grid_lines,
+        }
+    }
+
+    fn assert_full_swing_fits(scene: &SceneView, frame: &SceneFrame, length_m: f64) {
+        assert!(scene.points_per_meter.is_finite() && scene.points_per_meter > 0.0);
+        assert_eq!(scene.pan, Vec2::ZERO);
+        assert_eq!(frame.pivot, frame.canvas.center());
+        let safe = frame
+            .canvas
+            .shrink(super::FIT_GLYPH_MARGIN_POINTS as f32 - 0.01);
+        assert!(safe.contains(frame.pivot));
+        assert!(safe.contains(frame.bob), "bob outside glyph margin");
+        // These four extrema bound every point on the full swing circle,
+        // including angles beyond the particular snapshot being rendered.
+        for world in [
+            [length_m, 0.0],
+            [-length_m, 0.0],
+            [0.0, length_m],
+            [0.0, -length_m],
+        ] {
+            let point = world_to_screen(frame.canvas, scene.pan, scene.points_per_meter, world)
+                .expect("finite full-circle extremum");
+            assert!(
+                safe.contains(point),
+                "full swing extremum {point:?} outside {safe:?}"
+            );
+        }
+        assert!(
+            frame
+                .canvas
+                .contains_rect(Rect::from_center_size(frame.bob, vec2(21.0, 21.0)))
+        );
+        assert_eq!(frame.axes, 2, "both metre axes remain visible");
+        assert!(frame.grid_lines <= 2 * (super::MAX_GRID_LINES_PER_AXIS as usize + 1) + 2);
+    }
+
+    fn pointer_button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::default(),
+        }
     }
 
     #[test]
@@ -773,6 +931,219 @@ mod tests {
         let transformed = world_to_screen(rect, scene.pan, scene.points_per_meter, world)
             .expect("visible zoomed point");
         assert!((pointer - transformed).length() < 0.001);
+    }
+
+    #[test]
+    fn runtime_length_sequence_fits_full_swing_in_narrow_and_wide_egui_frames() {
+        for size in [vec2(320.0, 480.0), vec2(1200.0, 720.0)] {
+            let context = Context::default();
+            let mut runtime = session();
+            let mut scene = SceneView::default();
+            let mut frame = render_frame(&context, &mut scene, &runtime.snapshot(), size, vec![]);
+            assert_full_swing_fits(&scene, &frame, 1.0);
+            for length in [1.0, 100.0, 0.5] {
+                if length != 1.0 {
+                    scene.zoom_at(frame.canvas, frame.canvas.center() + vec2(21.0, 9.0), 80.0);
+                    assert!(!scene.fitted);
+                }
+                for angle in [
+                    0.0,
+                    std::f64::consts::FRAC_PI_2,
+                    std::f64::consts::PI,
+                    -std::f64::consts::FRAC_PI_2,
+                ] {
+                    configure(
+                        &mut runtime,
+                        &[("length", length), ("initial_angle", angle)],
+                    );
+                    frame = render_frame(&context, &mut scene, &runtime.snapshot(), size, vec![]);
+                    assert!(scene.fitted, "accepted length changes restore fitting");
+                    assert_full_swing_fits(&scene, &frame, length);
+                    let expected_bob = world_to_screen(
+                        frame.canvas,
+                        scene.pan,
+                        scene.points_per_meter,
+                        [length * angle.sin(), -length * angle.cos()],
+                    )
+                    .expect("finite bob");
+                    assert!((frame.bob - expected_bob).length() < 0.001);
+                    if length == 100.0 {
+                        assert!(scene.points_per_meter < 8.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fitted_resize_and_manual_drag_lifecycle_use_actual_egui_input() {
+        let context = Context::default();
+        let mut runtime = session();
+        configure(&mut runtime, &[("length", 100.0)]);
+        let mut scene = SceneView::default();
+        let wide = vec2(1200.0, 720.0);
+        let narrow = vec2(320.0, 480.0);
+        let wide_frame = render_frame(&context, &mut scene, &runtime.snapshot(), wide, vec![]);
+        assert_full_swing_fits(&scene, &wide_frame, 100.0);
+        let wide_scale = scene.points_per_meter;
+        let frame = render_frame(&context, &mut scene, &runtime.snapshot(), narrow, vec![]);
+        assert_full_swing_fits(&scene, &frame, 100.0);
+        assert!(scene.points_per_meter < wide_scale);
+
+        let start = frame.canvas.center();
+        let end = start + vec2(32.0, 24.0);
+        for events in [
+            vec![Event::PointerMoved(start), pointer_button(start, true)],
+            vec![Event::PointerMoved(end)],
+            vec![pointer_button(end, false)],
+        ] {
+            render_frame(&context, &mut scene, &runtime.snapshot(), narrow, events);
+        }
+        assert!(!scene.fitted, "a real canvas drag selects manual view");
+        assert!((scene.pan - vec2(32.0, 24.0)).length() < 0.001);
+        let manual = (scene.points_per_meter, scene.pan);
+
+        runtime.step_once().expect("one runtime step");
+        render_frame(&context, &mut scene, &runtime.snapshot(), narrow, vec![]);
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        runtime.reset().expect("reset");
+        render_frame(&context, &mut scene, &runtime.snapshot(), narrow, vec![]);
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        configure(&mut runtime, &[("bob_mass", 2.0), ("initial_angle", 0.3)]);
+        render_frame(&context, &mut scene, &runtime.snapshot(), narrow, vec![]);
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        let resized = render_frame(&context, &mut scene, &runtime.snapshot(), wide, vec![]);
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        assert!(!scene.fitted);
+
+        // Activate the actual toolbar button, then verify automatic resize fits.
+        let button = resized.fit_button;
+        render_frame(
+            &context,
+            &mut scene,
+            &runtime.snapshot(),
+            wide,
+            vec![Event::PointerMoved(button), pointer_button(button, true)],
+        );
+        let restored = render_frame(
+            &context,
+            &mut scene,
+            &runtime.snapshot(),
+            wide,
+            vec![pointer_button(button, false)],
+        );
+        assert!(scene.fitted, "Fit view restores automatic fitting");
+        assert_full_swing_fits(&scene, &restored, 100.0);
+        assert_eq!(scene.points_per_meter, wide_scale);
+        let resized = render_frame(&context, &mut scene, &runtime.snapshot(), narrow, vec![]);
+        assert_full_swing_fits(&scene, &resized, 100.0);
+    }
+
+    #[test]
+    fn scrolling_a_hundred_metre_scene_keeps_the_pointer_anchor_and_selects_manual_view() {
+        let context = Context::default();
+        let mut runtime = session();
+        configure(&mut runtime, &[("length", 100.0)]);
+        let mut scene = SceneView::default();
+        let size = vec2(320.0, 480.0);
+        let frame = render_frame(&context, &mut scene, &runtime.snapshot(), size, vec![]);
+        let world = [25.0, -30.0];
+        let pointer = world_to_screen(frame.canvas, scene.pan, scene.points_per_meter, world)
+            .expect("visible pointer anchor");
+        let fitted_scale = scene.points_per_meter;
+        let zoomed = render_frame(
+            &context,
+            &mut scene,
+            &runtime.snapshot(),
+            size,
+            vec![
+                Event::PointerMoved(pointer),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0.0, 80.0),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                    modifiers: Modifiers::default(),
+                },
+            ],
+        );
+        assert!(!scene.fitted, "real scrolling selects manual view");
+        assert!(scene.points_per_meter > fitted_scale);
+        let anchored = world_to_screen(zoomed.canvas, scene.pan, scene.points_per_meter, world)
+            .expect("visible zoomed anchor");
+        assert!((anchored - pointer).length() < 0.001);
+        let manual = (scene.points_per_meter, scene.pan);
+        runtime.step_once().expect("one runtime step");
+        // Moving away from the canvas prevents further smoothed wheel input.
+        render_frame(
+            &context,
+            &mut scene,
+            &runtime.snapshot(),
+            size,
+            vec![Event::PointerMoved(Pos2::ZERO)],
+        );
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        runtime.reset().expect("reset");
+        render_frame(&context, &mut scene, &runtime.snapshot(), size, vec![]);
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+        render_frame(
+            &context,
+            &mut scene,
+            &runtime.snapshot(),
+            vec2(1200.0, 720.0),
+            vec![],
+        );
+        assert_eq!((scene.points_per_meter, scene.pan), manual);
+    }
+
+    #[test]
+    fn first_valid_frame_and_loaded_lengths_beyond_f32_range_fit_without_a_scale_floor() {
+        let context = Context::default();
+        let mut runtime = session();
+        let mut scene = SceneView::default();
+        context
+            .run_ui(RawInput::default(), |ui| scene.ui(ui, None))
+            .drop_without_applying_deltas();
+        let mut invalid = runtime.snapshot();
+        invalid.state = Arc::from([f64::NAN, 0.0]);
+        context
+            .run_ui(RawInput::default(), |ui| scene.ui(ui, Some(&invalid)))
+            .drop_without_applying_deltas();
+        assert_eq!(scene.last_length_m, None);
+
+        for length in [100.0, 1.0e100, 1.0e200, f64::MAX] {
+            // Zero release angle keeps runtime energy finite at the largest
+            // length. Geometry is still checked over the complete swing.
+            configure(&mut runtime, &[("length", length), ("initial_angle", 0.0)]);
+            let frame = render_frame(
+                &context,
+                &mut scene,
+                &runtime.snapshot(),
+                vec2(320.0, 480.0),
+                vec![],
+            );
+            assert_full_swing_fits(&scene, &frame, length);
+            assert!(scene.points_per_meter < 8.0);
+            if length >= 1.0e100 {
+                assert!(scene.points_per_meter < f64::from(f32::MIN_POSITIVE));
+            }
+            let pointer = world_to_screen(
+                frame.canvas,
+                scene.pan,
+                scene.points_per_meter,
+                [0.25 * length, 0.0],
+            )
+            .expect("finite large-length pointer");
+            scene.zoom_at(frame.canvas, pointer, 80.0);
+            let anchored = world_to_screen(
+                frame.canvas,
+                scene.pan,
+                scene.points_per_meter,
+                [0.25 * length, 0.0],
+            )
+            .expect("finite large-length zoom anchor");
+            assert!((anchored - pointer).length() < 0.001);
+        }
     }
 
     #[test]
