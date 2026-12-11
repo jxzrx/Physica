@@ -82,6 +82,36 @@ impl PhysicaProject {
 }
 
 pub fn from_json(bytes: &[u8], metadata: &ModelMetadata) -> Result<PhysicaProject> {
+    let project = decode_project(bytes)?;
+    project.validate(metadata)?;
+    Ok(project)
+}
+
+/// Decode a project and validate it against an exact model ID/version match.
+/// The caller supplies supported schemas; this crate never constructs models.
+/// Size, schema, provenance and parameter checks are identical to [`from_json`].
+pub fn from_json_supported(bytes: &[u8], models: &[ModelMetadata]) -> Result<PhysicaProject> {
+    let project = decode_project(bytes)?;
+    let mut matches = models
+        .iter()
+        .filter(|model| model.id == project.model_id && model.version == project.model_version);
+    let metadata = matches.next().ok_or_else(|| {
+        PhysicsError::Model(format!(
+            "unsupported project model {} v{}",
+            project.model_id, project.model_version
+        ))
+    })?;
+    if matches.next().is_some() {
+        return Err(PhysicsError::Model(format!(
+            "ambiguous supported model schema {} v{}",
+            project.model_id, project.model_version
+        )));
+    }
+    project.validate(metadata)?;
+    Ok(project)
+}
+
+fn decode_project(bytes: &[u8]) -> Result<PhysicaProject> {
     if bytes.len() as u64 > MAX_PROJECT_BYTES {
         return Err(PhysicsError::Model(
             "project file exceeds 8 MiB limit".into(),
@@ -89,10 +119,8 @@ pub fn from_json(bytes: &[u8], metadata: &ModelMetadata) -> Result<PhysicaProjec
     }
     // serde_json retains its default recursion guard. Never enable unbounded_depth
     // for project files supplied by users.
-    let project: PhysicaProject = serde_json::from_slice(bytes)
-        .map_err(|error| PhysicsError::Model(format!("invalid project JSON: {error}")))?;
-    project.validate(metadata)?;
-    Ok(project)
+    serde_json::from_slice(bytes)
+        .map_err(|error| PhysicsError::Model(format!("invalid project JSON: {error}")))
 }
 
 pub fn to_json(project: &PhysicaProject, metadata: &ModelMetadata) -> Result<Vec<u8>> {
@@ -182,6 +210,16 @@ fn save_bytes_with_sequence(path: &Path, bytes: &[u8], sequence: &AtomicU64) -> 
 /// Load and validate at most [`MAX_PROJECT_BYTES`] of project JSON. Reading one
 /// extra byte detects oversized files without trusting a separate metadata read.
 pub fn load(path: &Path, metadata: &ModelMetadata) -> Result<PhysicaProject> {
+    from_json(&read_project(path)?, metadata)
+}
+
+/// Read at most 8 MiB and validate against one exact supported model schema.
+/// See [`from_json_supported`]; this does not create or restore a running session.
+pub fn load_supported(path: &Path, models: &[ModelMetadata]) -> Result<PhysicaProject> {
+    from_json_supported(&read_project(path)?, models)
+}
+
+fn read_project(path: &Path) -> Result<Vec<u8>> {
     let file = fs::File::open(path).map_err(|error| {
         PhysicsError::Model(format!("cannot read project {}: {error}", path.display()))
     })?;
@@ -196,7 +234,7 @@ pub fn load(path: &Path, metadata: &ModelMetadata) -> Result<PhysicaProject> {
             "project file exceeds 8 MiB limit".into(),
         ));
     }
-    from_json(&bytes, metadata)
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -208,13 +246,14 @@ mod tests {
         thread,
     };
 
-    use physica_classical::PendulumModel;
+    use physica_classical::{OscillatorModel, PendulumModel};
     use physica_core::{DataProvenance, Dimension, OdeModel};
     use serde_json::{Value, json};
 
     use super::{
-        MAX_PROJECT_BYTES, PhysicaProject, create_temporary_sibling, from_json, load, save_atomic,
-        save_bytes_atomic, save_bytes_with_sequence, to_json,
+        MAX_PROJECT_BYTES, PhysicaProject, create_temporary_sibling, from_json,
+        from_json_supported, load, load_supported, save_atomic, save_bytes_atomic,
+        save_bytes_with_sequence, to_json,
     };
 
     struct TestDirectory(PathBuf);
@@ -289,6 +328,96 @@ mod tests {
         assert_eq!(
             from_json(&encoded, model.metadata()).expect("decode"),
             project
+        );
+    }
+
+    #[test]
+    fn supported_loader_dispatches_by_both_model_id_and_version() {
+        let directory = TestDirectory::new();
+        let (pendulum, mut project) = fixture();
+        let oscillator = OscillatorModel::new(Default::default()).expect("oscillator");
+        let models = [pendulum.metadata().clone(), oscillator.metadata().clone()];
+        for model in [&pendulum as &dyn OdeModel, &oscillator] {
+            project.model_id = model.metadata().id.clone();
+            project.model_version = model.metadata().version;
+            project.parameters = model.parameters().clone();
+            project.max_steps = None;
+            let bytes = to_json(&project, model.metadata()).expect("encode");
+            assert_eq!(
+                from_json_supported(&bytes, &models).expect("dispatch"),
+                project
+            );
+            let path = directory.path().join("model.physica");
+            save_atomic(&path, &project, model.metadata()).expect("write project");
+            assert_eq!(
+                load_supported(&path, &models).expect("file dispatch"),
+                project
+            );
+            assert!(from_json_supported(&bytes, &[]).is_err());
+            let mut unavailable_version = model.metadata().clone();
+            unavailable_version.version += 1;
+            assert!(from_json_supported(&bytes, &[unavailable_version]).is_err());
+            assert!(
+                from_json_supported(
+                    &bytes,
+                    &[model.metadata().clone(), model.metadata().clone()]
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn supported_dispatch_retains_strict_schema_provenance_and_parameter_validation() {
+        let (pendulum, mut project) = fixture();
+        let oscillator = OscillatorModel::new(Default::default()).expect("oscillator");
+        project.model_id = oscillator.metadata().id.clone();
+        project.model_version = 1;
+        project.parameters = oscillator.parameters().clone();
+        let models = [pendulum.metadata().clone(), oscillator.metadata().clone()];
+        let valid = encoded_value(&project);
+        for (field, value) in [
+            ("schema_version", json!(2)),
+            ("format", json!("other")),
+            ("data_provenance", json!("experimental")),
+            ("model_id", json!("unsupported.model")),
+            ("model_version", json!(2)),
+            ("dt_s", json!(0)),
+            ("max_steps", json!(0)),
+            ("unknown", json!(true)),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[field] = value;
+            assert!(
+                from_json_supported(&serde_json::to_vec(&invalid).expect("JSON"), &models).is_err(),
+                "accepted invalid {field}"
+            );
+        }
+        for (field, value) in [
+            ("value_si", json!(-1)),
+            ("unit", json!("cm")),
+            ("dimension", json!([0, 0, 1, 0, 0, 0, 0])),
+            ("surprise", json!(true)),
+        ] {
+            let mut invalid = valid.clone();
+            invalid["parameters"]["mass"][field] = value;
+            assert!(
+                from_json_supported(&serde_json::to_vec(&invalid).expect("JSON"), &models).is_err()
+            );
+        }
+        let mut missing = valid.clone();
+        missing["parameters"]
+            .as_object_mut()
+            .expect("parameters")
+            .remove("initial_velocity");
+        assert!(
+            from_json_supported(&serde_json::to_vec(&missing).expect("JSON"), &models).is_err()
+        );
+        // A pendulum parameter set cannot be reinterpreted as an oscillator.
+        let mut mismatched = valid;
+        mismatched["parameters"] = serde_json::to_value(pendulum.parameters()).expect("parameters");
+        assert!(
+            from_json_supported(&serde_json::to_vec(&mismatched).expect("JSON"), &models).is_err()
         );
     }
 
@@ -479,12 +608,22 @@ mod tests {
             from_json(&bytes, model.metadata()).expect("at limit"),
             project
         );
+        let models = [model.metadata().clone()];
+        assert_eq!(
+            from_json_supported(&bytes, &models).expect("supported at limit"),
+            project
+        );
         fs::write(&path, &bytes).expect("write boundary file");
         assert_eq!(
             load(&path, model.metadata()).expect("load at limit"),
             project
         );
+        assert_eq!(
+            load_supported(&path, &models).expect("supported file at limit"),
+            project
+        );
         bytes.push(b' ');
+        assert!(from_json_supported(&bytes, &models).is_err());
         assert!(
             from_json(&bytes, model.metadata())
                 .expect_err("over limit")
@@ -492,6 +631,7 @@ mod tests {
                 .contains("8 MiB")
         );
         fs::write(&path, &bytes).expect("write oversized file");
+        assert!(load_supported(&path, &models).is_err());
         assert!(
             load(&path, model.metadata())
                 .expect_err("load over limit")

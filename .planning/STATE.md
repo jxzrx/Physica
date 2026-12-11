@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 accepted on the tested Linux host; Wave 3 oscillator model in progress. **Git:** original checkout `/home/convulsive/Documents/Default Project` on `integrate/session-recovery`; camera integration branch `integrate/wave3-completion` was fast-forwarded. The original README edit is preserved. **Build:** Rust 1.100.1; 104 workspace tests, formatting, clippy and native debug build passed after the camera correction. Native 100 m and 0.5 m scenes inspected; all 12 scene tests also passed after integration into the original checkout.
+**Updated:** 2026-12-11. **Phase:** Wave 2 accepted on the tested Linux host; Wave 3 oscillator scenario in progress. **Git:** isolated integration worktree `/tmp/opencode/physica-oscillator-integration`, branch `integrate/oscillator-scenario`; original checkout and its README edit preserved. **Build:** Rust 1.100.1; recovered oscillator model passed 38 classical tests (22 new oscillator tests), and all 25 project tests passed after supported-model dispatch. Prior full-workspace checkpoint: 104 tests, formatting, clippy and native debug build after the pendulum camera correction.
 
 ## Environment
 
@@ -19,7 +19,7 @@
 
 - `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
-- `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
+- `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference; recovered spring oscillator `eeb6750` implements harmonic/damped/driven equations, seven SI parameters and twelve observables. Its 22 tests pass; independent science review is pending.
 - PEND-COMP-01 integrated as `e44d56a`: sixth `small_angle_reference` observable is computed in the model. Plot selectors/overlay integrated as `0ddfae0`. Independent scoped science/source review `7e67159` recovered and integrated as `9a76f2d`; no blocker found in its tested scope.
 - `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
@@ -33,8 +33,8 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. OSC-MODEL-01 is running in `/tmp/opencode/physica-oscillator-model-01`, branch `task/oscillator-model-01`, base `70ce940`, assigned to isolated Agent03. Subagent session `ses_d9b708a99ffeXfycrGLVExKLfk`. Do not poll or duplicate its work; integrate its completed report/source after the automatic handoff. No oscillator implementation is verified yet.
-2. Complete harmonic/damped/driven presets as one new model and a finished UI/project/CSV scenario, followed by independent scientific review. No concurrent Cargo builds.
+1. OSC-MODEL-01 recovered from clean committed Agent03 branch `3d59628`, integrated as `eeb6750`. Independent Agent12 science review is active in `/tmp/opencode/physica-oscillator-science`, session `ses_d9b294c61ffeu6OgIDT8X9hQA2`. Await automatic handoff; do not duplicate review.
+2. OSC-SCENARIO-01 Agent07 UI implementation is active in `/tmp/opencode/physica-oscillator-ui-01`, session `ses_d9b2974e0ffeOyzR2sfF7y4Evd`, base `90e5c9f`. Agent00 owns additive project dispatch and workflow integration tests. No concurrent Cargo builds. User/native acceptance and independent UI review follow integration.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
 
@@ -45,7 +45,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 - Actual Wayland save, reopen, CSV success and dialog cancellation passed. The UI and plots continued updating with Open visible (32.58 → 61.05 simulated seconds). Export parsed independently: 1473 samples, 7365 rows, 0–14.72 s, correct SI parameter JSON and simulated labels.
 - Detailed acceptance: `.planning/reports/pendulum-integration-gate.md`. A later maximized capture showed another terminal and is not accepted as Physica visual evidence. The app exited successfully during server restart.
 - Final local Wave 2 checkpoint: 103 unit tests + 1 scientific workflow integration test pass, as do formatting, workspace clippy and native build. Live angle/reference and angular-velocity histories were displayed. The corrected native 100 m scene fits at 717×926 and 1478×926 window sizes; opening 0.5 m refits. Independent comparison and camera reports are integrated.
-- SLICE-04 is accepted for the documented native Linux workflow. This is not a stable release or verification of other platforms. Oscillator model work has started after Agent00 approved its implementation contract in `70ce940`.
+- SLICE-04 is accepted for the documented native Linux workflow. This is not a stable release or verification of other platforms. Oscillator model source and authored tests are integrated; a complete scenario and independent review are in progress under the approved catalog contract.
 
 ## Known blockers / claims
 
