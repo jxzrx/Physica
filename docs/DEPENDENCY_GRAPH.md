@@ -1,0 +1,56 @@
+# Dependency DAG and task graph
+
+## Crate DAG
+
+```mermaid
+graph TD
+  core[physica-core]
+  integ[physica-integrators]
+  classical[physica-classical]
+  runtime[physica-runtime]
+  analysis[physica-analysis]
+  project[physica-project]
+  ui[physica-ui]
+  integ --> core
+  classical --> core
+  runtime --> core
+  runtime --> integ
+  runtime --> classical
+  analysis --> core
+  project --> core
+  ui --> core
+  ui --> runtime
+  ui --> analysis
+  ui --> project
+```
+
+## First implementation DAG
+
+```mermaid
+graph TD
+  D0[DISC-01: toolchain / repo baseline]
+  D1[DISC-02: resolve and compile candidate stack]
+  A1[ARCH-01: contracts and crate skeleton]
+  F1[FOUND-01: core schemas and validation]
+  F2[FOUND-02: RK4 and reference tests]
+  F3[FOUND-03: nonlinear pendulum + independent review]
+  F4[FOUND-04: worker lifecycle and channel tests]
+  F5[FOUND-05: project schema / safe save]
+  V1[SLICE-01: UI workbench and visualization]
+  V2[SLICE-02: graph/analysis panel]
+  V3[SLICE-03: educational text and project round-trip]
+  V4[SLICE-04: whole-slice QA/review]
+  CI[REL-01: CI / platform checks]
+  D0 --> D1 --> A1 --> F1
+  F1 --> F2 --> F3
+  F1 --> F4
+  F1 --> F5
+  F2 --> F3
+  F3 --> V1
+  F4 --> V1
+  F5 --> V3
+  V1 --> V2 --> V3 --> V4 --> CI
+  F3 --> V4
+```
+
+Critical path: `DISC-01 → DISC-02 → ARCH-01 → FOUND-01 → FOUND-02 → FOUND-03 → SLICE-01 → SLICE-02 → SLICE-03 → SLICE-04 → REL-01`. Independent analysis/project work begins immediately after core contract approval. A numerical gate or missing dependency must not block unrelated documentation, accessibility design, or reference-test review.

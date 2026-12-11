@@ -1,0 +1,12 @@
+[package]
+name = "physica-analysis"
+description = "Headless analysis of Physica observation data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+physica-core = { path = "../physica-core" }
+rustfft.workspace = true
+thiserror.workspace = true

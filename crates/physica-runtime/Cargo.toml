@@ -1,0 +1,18 @@
+[package]
+name = "physica-runtime"
+description = "Headless simulation lifecycle and worker for Physica"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+crossbeam-channel.workspace = true
+physica-core = { path = "../physica-core" }
+physica-integrators = { path = "../physica-integrators" }
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+approx.workspace = true
+physica-classical = { path = "../physica-classical" }

@@ -1,0 +1,11 @@
+[package]
+name = "physica-classical"
+description = "Classical mechanics models for Physica"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+physica-core = { path = "../physica-core" }
+serde.workspace = true

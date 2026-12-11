@@ -1,0 +1,10 @@
+[package]
+name = "physica-integrators"
+description = "Numerical stepping methods for Physica models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+physica-core = { path = "../physica-core" }

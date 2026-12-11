@@ -1,0 +1,16 @@
+[package]
+name = "physica-project"
+description = "Versioned Physica project documents and safe file I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+physica-core = { path = "../physica-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+physica-classical = { path = "../physica-classical" }

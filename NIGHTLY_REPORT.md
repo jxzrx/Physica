@@ -1,0 +1,38 @@
+# Physica development report
+
+**Run started:** 2026-12-11. **Status:** implementation in progress; no release claim.
+
+## Initial environment and repository
+
+- Started from an empty, non-Git project folder; initialized a local `main` Git repository.
+- Rust was absent initially. Installed stable Rust 1.100.1 from the official rustup distribution for aarch64 Linux.
+- Machine: 6 CPUs, about 5.8 GiB RAM. Wayland/X11, Vulkan and GTK4 libraries are present. Passwordless sudo is unavailable. No GPU rendering test has run.
+
+## Research completed
+
+- Independent metadata review confirmed the published egui group: eframe/egui/egui-wgpu 0.38.0, egui_plot 0.39.0, WGPU 30.x constraint; do not add WGPU 31 directly.
+- Rapier 0.36.1 publishes separate f32/f64 and 2D/3D packages and is a rigid-body/contact engine, not a universal scientific integrator.
+- Independent numerical review recommended separated model/stepper/observable capabilities, scoped reproducibility, analytical references, and convergence/error budgets.
+- Independent runtime/review study recommended a headless core, single authoritative simulation worker, bounded command channel, latest-value immutable UI snapshots, separate project/checkpoint/undo semantics, JSON v1, and GPU/WASM as non-blocking extensions.
+- Sources and repository paths: see `docs/TECH_STACK.md`, `docs/PHYSICS_CONVENTIONS.md`, and `.planning/reports/`.
+
+## Delivered / underway
+
+- Created workspace manifests, repository rules, development guide, architecture/product/design/numerical/test/risk documentation, task registry, and 15 self-contained agent role prompts.
+- Implemented headless core, fixed-step RK4, nonlinear pendulum with finite-amplitude AGM reference, runtime session/worker, FFT/linear analysis and versioned JSON project crate.
+- Next: independent physics/code review in isolated worktrees; then native shell/2D view/plot/education/project controls as a complete vertical slice.
+
+## Tests and builds
+
+- Non-UI foundation tests passed: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (10 unit tests plus doctests).
+- Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
+- Initial test/build found and fixed a missing core re-export, latest-snapshot queue drain issue, test trait import, and a runtime test state expectation. Clippy findings were fixed, not suppressed.
+- Cargo dependency resolution produced a lockfile; eframe/UI package still requires compile and runtime validation. Rust install succeeded. System package installation and notarized distribution are not attempted.
+
+## Known risks and next actions
+
+1. First Cargo resolution/build is the first actual test of dependency compatibility and may need lockfile adjustment.
+2. Keep Cargo builds serialized (`-j 2`) to respect RAM limits.
+3. Resolve native Linux dependencies only when a concrete build error identifies a missing requirement; no sudo is available.
+4. Independent physical review must remain separate from model implementation.
+5. Update this report and `.planning/STATE.md` after each verified integration.

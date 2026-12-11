@@ -1,0 +1,9 @@
+/target/
+/dist/
+*.profraw
+*.gcda
+*.gcno
+.DS_Store
+*.physica.tmp
+.idea/
+.vscode/
