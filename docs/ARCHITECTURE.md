@@ -55,7 +55,7 @@ An observation sample carries simulation time in seconds, stable variable ID, SI
 - Typed commands have request IDs: start, stop, pause, resume, step, reset, parameter update, snapshot/export requests.
 - Bounded command queue never silently drops a state-changing command; full queue returns `Busy` or blocks only the sending UI operation for a short bounded timeout.
 - Separate nonblocking latest-value snapshot channel can coalesce visual states. It cannot be the only delivery path for scientific observations/results/errors.
-- UI consumes `Arc<Snapshot>` and cannot mutate model state. Render cadence is independent from solver cadence.
+- UI consumes `Arc<Snapshot>` (state, model metadata, parameters, latest observation) and cannot mutate model state. Render cadence is independent from solver cadence. Preview snapshots may coalesce points; retained scientific output has a separately bounded/exportable contract and must never silently lose rows.
 - Worker shutdown is explicit and cannot be blocked forever by a full observation queue.
 
 ### Time and deterministic scope

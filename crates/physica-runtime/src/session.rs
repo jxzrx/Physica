@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use physica_core::{
-    DataProvenance, ObservationSample, OdeModel, PhysicsError, Result, RunMetadata, validate_state,
+    DataProvenance, ModelMetadata, ObservationSample, OdeModel, ParameterSet, PhysicsError, Result,
+    RunMetadata, validate_state,
 };
 use physica_integrators::{Rk4, Stepper};
 
 const MAX_IN_MEMORY_OBSERVATIONS: usize = 100_000;
-const SNAPSHOT_OBSERVATION_TAIL: usize = 512;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RunState {
@@ -21,7 +21,10 @@ pub struct SimulationSnapshot {
     pub revision: u64,
     pub time_s: f64,
     pub state: Arc<[f64]>,
-    pub observations: Arc<[ObservationSample]>,
+    pub model_metadata: Arc<ModelMetadata>,
+    pub parameters: Arc<ParameterSet>,
+    /// Latest observation only; intermediate snapshots may be coalesced by UI.
+    pub latest_sample: Option<Arc<ObservationSample>>,
     pub observation_count: usize,
     pub run_state: RunState,
     pub status: Option<String>,
@@ -42,6 +45,8 @@ pub struct SimulationSession {
     status: Option<String>,
     observations: Vec<ObservationSample>,
     metadata: RunMetadata,
+    model_metadata: Arc<ModelMetadata>,
+    parameters: Arc<ParameterSet>,
 }
 
 impl SimulationSession {
@@ -53,6 +58,8 @@ impl SimulationSession {
         }
         let state = model.initial_state()?;
         validate_state(model.metadata().state.len(), &state)?;
+        let model_metadata = Arc::new(model.metadata().clone());
+        let parameters = Arc::new(model.parameters().clone());
         let metadata = RunMetadata {
             model_id: model.metadata().id.clone(),
             model_version: model.metadata().version,
@@ -76,6 +83,8 @@ impl SimulationSession {
             status: None,
             observations: Vec::new(),
             metadata,
+            model_metadata,
+            parameters,
         };
         session.record_observation()?;
         Ok(session)
@@ -136,20 +145,20 @@ impl SimulationSession {
     }
 
     pub fn update_parameters(&mut self, parameters: physica_core::ParameterSet) -> Result<()> {
-        self.model = self.model.with_parameters(parameters)?;
+        let new_model = self.model.with_parameters(parameters)?;
+        self.parameters = Arc::new(new_model.parameters().clone());
+        self.model = new_model;
         self.reset()
     }
 
     pub fn snapshot(&self) -> SimulationSnapshot {
-        let tail_start = self
-            .observations
-            .len()
-            .saturating_sub(SNAPSHOT_OBSERVATION_TAIL);
         SimulationSnapshot {
             revision: self.revision,
             time_s: self.time_s,
             state: Arc::from(self.state.clone()),
-            observations: Arc::from(self.observations[tail_start..].to_vec()),
+            model_metadata: Arc::clone(&self.model_metadata),
+            parameters: Arc::clone(&self.parameters),
+            latest_sample: self.observations.last().cloned().map(Arc::new),
             observation_count: self.observations.len(),
             run_state: self.run_state,
             status: self.status.clone(),
@@ -223,7 +232,7 @@ mod tests {
         session.step_once().expect("one step");
         assert_eq!(session.step_index(), 1);
         assert_abs_diff_eq!(session.time_s(), 0.01, epsilon = 1e-15);
-        assert_eq!(session.snapshot().observations.len(), 2);
+        assert_eq!(session.snapshot().observation_count, 2);
     }
 
     #[test]

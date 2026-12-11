@@ -20,7 +20,7 @@
 - `physica-core`: typed parameter/model metadata, f64 SI dimensions, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
 - `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
-- `physica-runtime`: headless fixed-tick session, bounded command/event/snapshot channels, pause/step/reset, output-memory cap.
+- `physica-runtime`: headless fixed-tick session, bounded command/event/snapshot channels, pause/step/reset, output-memory cap; UI snapshots publish the latest observation only to avoid quadratic copying.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
 - `physica-project`: strict versioned JSON DTO, 8 MiB input cap, model validation, sibling-temp save, round-trip/unknown-field tests.
 - `physica-ui`: executable stub only; not yet a usable UI.
