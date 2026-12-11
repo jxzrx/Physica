@@ -8,21 +8,149 @@ use physica_runtime::SimulationSnapshot;
 
 const MAX_PREVIEW_POINTS: usize = 2_000;
 
-/// Bounded theta(t) and total-energy(t) previews of simulated observations.
-///
-/// One latest sample is appended per received snapshot revision, using its
-/// simulation timestamp and f64 SI values directly. Coalesced revisions are not
-/// reconstructed; the oldest points are evicted at the preview limit. These
-/// traces are neither a scientific observation archive nor an export source.
-/// No equations or physical state are evaluated here. The pendulum's observable
-/// IDs and units are `angle` (rad, SI dimensionless) and `total_energy` (J).
-///
-/// Runtime generation changes clear traces even when restart snapshots coalesce.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PrimaryVariable {
+    Angle,
+    AngularVelocity,
+}
+
+impl PrimaryVariable {
+    fn series(self) -> PreviewSeries {
+        match self {
+            Self::Angle => PreviewSeries::Angle,
+            Self::AngularVelocity => PreviewSeries::AngularVelocity,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum EnergyVariable {
+    Total,
+    Kinetic,
+    Potential,
+}
+
+impl EnergyVariable {
+    fn series(self) -> PreviewSeries {
+        match self {
+            Self::Total => PreviewSeries::TotalEnergy,
+            Self::Kinetic => PreviewSeries::KineticEnergy,
+            Self::Potential => PreviewSeries::PotentialEnergy,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PreviewSeries {
+    Angle,
+    AngularVelocity,
+    KineticEnergy,
+    PotentialEnergy,
+    TotalEnergy,
+    SmallAngleReference,
+}
+
+impl PreviewSeries {
+    const ALL: [Self; 6] = [
+        Self::Angle,
+        Self::AngularVelocity,
+        Self::KineticEnergy,
+        Self::PotentialEnergy,
+        Self::TotalEnergy,
+        Self::SmallAngleReference,
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            Self::Angle => "angle",
+            Self::AngularVelocity => "angular_velocity",
+            Self::KineticEnergy => "kinetic_energy",
+            Self::PotentialEnergy => "potential_energy",
+            Self::TotalEnergy => "total_energy",
+            Self::SmallAngleReference => "small_angle_reference",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Angle => "Angle θ",
+            Self::AngularVelocity => "Angular velocity ω",
+            Self::KineticEnergy => "Kinetic energy",
+            Self::PotentialEnergy => "Potential energy",
+            Self::TotalEnergy => "Total energy",
+            Self::SmallAngleReference => "Small-angle approximation",
+        }
+    }
+
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Angle | Self::SmallAngleReference => "rad",
+            Self::AngularVelocity => "rad/s",
+            Self::KineticEnergy | Self::PotentialEnergy | Self::TotalEnergy => "J",
+        }
+    }
+
+    fn dimension(self) -> Dimension {
+        match self {
+            Self::Angle | Self::SmallAngleReference => Dimension::DIMENSIONLESS,
+            Self::AngularVelocity => Dimension::inverse_time(),
+            Self::KineticEnergy | Self::PotentialEnergy | Self::TotalEnergy => Dimension::energy(),
+        }
+    }
+
+    fn axis_label(self) -> &'static str {
+        match self {
+            Self::Angle | Self::SmallAngleReference => "Angle θ (rad)",
+            Self::AngularVelocity => "Angular velocity ω (rad/s)",
+            Self::KineticEnergy => "Kinetic energy (J)",
+            Self::PotentialEnergy => "Potential energy (J)",
+            Self::TotalEnergy => "Total energy (J)",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SeriesIssue {
+    Missing,
+    Duplicate,
+    NonFinite,
+    WrongDimension,
+    WrongUnit,
+}
+
+impl SeriesIssue {
+    fn description(self) -> &'static str {
+        match self {
+            Self::Missing => "observable is absent from the latest sample",
+            Self::Duplicate => "skipped duplicate observable ID",
+            Self::NonFinite => "skipped nonfinite value",
+            Self::WrongDimension => "skipped incompatible SI dimension",
+            Self::WrongUnit => "skipped incompatible unit",
+        }
+    }
+}
+
 #[derive(Default)]
+struct SeriesHistory {
+    points: VecDeque<[f64; 2]>,
+    issue: Option<SeriesIssue>,
+}
+
+/// Bounded, coalesced previews of simulated pendulum observations.
+///
+/// Every supported observable has its own history, regardless of selection, so
+/// switching variables displays already-received points without mixing units.
+/// At most one latest sample is appended per received snapshot revision. Missing
+/// revisions are not reconstructed; scientific export uses the full recording.
+/// The optional linearized reference is read only from `small_angle_reference`
+/// (rad, SI dimensionless). No equations or physical state are evaluated here.
+/// Runtime generation changes clear every history even if reset snapshots coalesce.
 pub struct PlotPanel {
     generation: Option<u64>,
-    theta_points: VecDeque<[f64; 2]>,
-    energy_points: VecDeque<[f64; 2]>,
+    histories: [SeriesHistory; 6],
+    primary: PrimaryVariable,
+    energy: EnergyVariable,
+    show_small_angle: bool,
     last_revision: Option<u64>,
     last_time_s: Option<f64>,
     last_observation_count: usize,
@@ -31,10 +159,31 @@ pub struct PlotPanel {
     notice: Option<&'static str>,
 }
 
+impl Default for PlotPanel {
+    fn default() -> Self {
+        Self {
+            generation: None,
+            histories: Default::default(),
+            primary: PrimaryVariable::Angle,
+            energy: EnergyVariable::Total,
+            show_small_angle: true,
+            last_revision: None,
+            last_time_s: None,
+            last_observation_count: 0,
+            parameters: None,
+            metadata: None,
+            notice: None,
+        }
+    }
+}
+
 impl PlotPanel {
-    /// Render simulated previews, accepting only finite observations in rad/J.
+    /// Render selectable simulated previews with separate rad/rad/s and J axes.
     pub fn ui(&mut self, ui: &mut egui::Ui, snapshot: Option<&SimulationSnapshot>) {
-        let was_empty = self.theta_points.is_empty();
+        let was_empty = self
+            .histories
+            .iter()
+            .all(|history| history.points.is_empty());
         let reset_view = if let Some(snapshot) = snapshot {
             self.append_latest(snapshot)
         } else {
@@ -43,12 +192,60 @@ impl PlotPanel {
 
         ui.heading("Simulated observations · preview");
         ui.label(format!(
-            "Up to {MAX_PREVIEW_POINTS} recent displayed points per series. Updates may skip simulation samples."
+            "Up to {MAX_PREVIEW_POINTS} most recently received points per series. Updates may skip simulation samples."
         ));
+        ui.label("Scientific CSV export uses the full recording, including samples skipped here.");
+
+        let mut reset_primary = reset_view;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Primary:");
+            reset_primary |= ui
+                .selectable_value(&mut self.primary, PrimaryVariable::Angle, "Angle (rad)")
+                .changed();
+            reset_primary |= ui
+                .selectable_value(
+                    &mut self.primary,
+                    PrimaryVariable::AngularVelocity,
+                    "Angular velocity (rad/s)",
+                )
+                .changed();
+            if self.primary == PrimaryVariable::Angle {
+                reset_primary |= ui
+                    .checkbox(&mut self.show_small_angle, "Small-angle approximation")
+                    .on_hover_text(
+                        "Linearized analytical reference from model observations. Valid in the small-angle regime; phase may diverge over time. Differences from the nonlinear trajectory are not a solver accuracy estimate.",
+                    )
+                    .changed();
+            }
+        });
+
+        let mut reset_energy = reset_view;
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Energy (J):");
+            for (variable, label) in [
+                (EnergyVariable::Total, "Total"),
+                (EnergyVariable::Kinetic, "Kinetic"),
+                (EnergyVariable::Potential, "Potential"),
+            ] {
+                reset_energy |= ui
+                    .selectable_value(&mut self.energy, variable, label)
+                    .changed();
+            }
+        });
+
         if let Some(notice) = self.notice {
-            ui.label(notice);
+            ui.colored_label(crate::theme::WARNING, notice);
         }
-        if self.theta_points.is_empty() {
+        self.show_issue(ui, self.primary.series());
+        self.show_issue(ui, self.energy.series());
+        if self.overlay_points().is_some() {
+            self.show_issue(ui, PreviewSeries::SmallAngleReference);
+        }
+        if self
+            .histories
+            .iter()
+            .all(|history| history.points.is_empty())
+        {
             ui.label(
                 "No simulated plot data yet. Run or step the simulation to preview observations.",
             );
@@ -59,20 +256,62 @@ impl PlotPanel {
             ((ui.available_height() - ui.spacing().item_spacing.y) * 0.5).clamp(100.0, 200.0);
         show_series(
             ui,
-            "physica-theta-preview",
-            "Angle θ (rad)",
-            &self.theta_points,
+            "physica-primary-preview",
+            self.primary.series(),
+            self.primary_points(),
+            self.overlay_points(),
             height,
-            reset_view,
+            reset_primary,
         );
         show_series(
             ui,
             "physica-energy-preview",
-            "Total energy (J)",
-            &self.energy_points,
+            self.energy.series(),
+            self.energy_points(),
+            None,
             height,
-            reset_view,
+            reset_energy,
         );
+    }
+
+    fn history(&self, series: PreviewSeries) -> &SeriesHistory {
+        &self.histories[series as usize]
+    }
+
+    fn primary_points(&self) -> &VecDeque<[f64; 2]> {
+        &self.history(self.primary.series()).points
+    }
+
+    fn energy_points(&self) -> &VecDeque<[f64; 2]> {
+        &self.history(self.energy.series()).points
+    }
+
+    fn overlay_points(&self) -> Option<&VecDeque<[f64; 2]>> {
+        (self.primary == PrimaryVariable::Angle && self.show_small_angle)
+            .then(|| &self.history(PreviewSeries::SmallAngleReference).points)
+    }
+
+    fn show_issue(&self, ui: &mut egui::Ui, series: PreviewSeries) {
+        if let Some(issue) = self.history(series).issue {
+            ui.colored_label(
+                crate::theme::WARNING,
+                format!(
+                    "{} preview (`{}`): {}. Expected {} with matching SI dimensions.",
+                    series.label(),
+                    series.id(),
+                    issue.description(),
+                    series.unit(),
+                ),
+            );
+        }
+    }
+
+    fn clear_histories(&mut self) {
+        for history in &mut self.histories {
+            history.points.clear();
+            history.issue = None;
+        }
+        self.last_time_s = None;
     }
 
     fn append_latest(&mut self, snapshot: &SimulationSnapshot) -> bool {
@@ -90,11 +329,11 @@ impl PlotPanel {
                 .as_ref()
                 .is_some_and(|metadata| metadata != &snapshot.metadata);
         if reset {
-            *self = Self::default();
+            self.clear_histories();
         }
         self.generation = Some(snapshot.generation);
         if !reset && self.last_revision == Some(snapshot.revision) {
-            return reset;
+            return false;
         }
 
         self.last_revision = Some(snapshot.revision);
@@ -102,6 +341,9 @@ impl PlotPanel {
         self.parameters = Some(Arc::clone(&snapshot.parameters));
         self.metadata = Some(snapshot.metadata.clone());
         self.notice = None;
+        for history in &mut self.histories {
+            history.issue = None;
+        }
 
         let Some(sample) = snapshot.latest_sample.as_deref() else {
             self.notice = Some("The latest snapshot has no observation sample.");
@@ -122,36 +364,37 @@ impl PlotPanel {
             .last_time_s
             .is_some_and(|time_s| sample.time_s <= time_s);
         if rewind {
-            self.theta_points.clear();
-            self.energy_points.clear();
-            self.last_time_s = None;
+            self.clear_histories();
         }
 
-        let theta = preview_value(sample, "angle", Dimension::DIMENSIONLESS, "rad");
-        let energy = preview_value(sample, "total_energy", Dimension::energy(), "J");
-        let (Some(theta), Some(energy)) = (theta, energy) else {
-            self.notice = Some(
-                "Skipped observation: expected finite angle (rad) and total energy (J) with matching SI dimensions.",
-            );
-            return reset || rewind;
-        };
-
-        push_bounded(&mut self.theta_points, [sample.time_s, theta]);
-        push_bounded(&mut self.energy_points, [sample.time_s, energy]);
+        for series in PreviewSeries::ALL {
+            let history = &mut self.histories[series as usize];
+            match preview_value(sample, series) {
+                Ok(value) => push_bounded(&mut history.points, [sample.time_s, value]),
+                Err(issue) => history.issue = Some(issue),
+            }
+        }
         self.last_time_s = Some(sample.time_s);
         reset || rewind
     }
 }
 
-fn preview_value(
-    sample: &ObservationSample,
-    id: &str,
-    dimension: Dimension,
-    unit: &str,
-) -> Option<f64> {
-    let value = sample.values.iter().find(|value| value.id == id)?;
-    (value.value_si.is_finite() && value.dimension == dimension && value.unit == unit)
-        .then_some(value.value_si)
+fn preview_value(sample: &ObservationSample, series: PreviewSeries) -> Result<f64, SeriesIssue> {
+    let mut matches = sample.values.iter().filter(|value| value.id == series.id());
+    let value = matches.next().ok_or(SeriesIssue::Missing)?;
+    if matches.next().is_some() {
+        return Err(SeriesIssue::Duplicate);
+    }
+    if !value.value_si.is_finite() {
+        return Err(SeriesIssue::NonFinite);
+    }
+    if value.dimension != series.dimension() {
+        return Err(SeriesIssue::WrongDimension);
+    }
+    if value.unit != series.unit() {
+        return Err(SeriesIssue::WrongUnit);
+    }
+    Ok(value.value_si)
 }
 
 fn push_bounded(points: &mut VecDeque<[f64; 2]>, point: [f64; 2]) {
@@ -164,78 +407,494 @@ fn push_bounded(points: &mut VecDeque<[f64; 2]>, point: [f64; 2]) {
 fn show_series(
     ui: &mut egui::Ui,
     id: &str,
-    axis: &str,
+    series: PreviewSeries,
     points: &VecDeque<[f64; 2]>,
+    overlay: Option<&VecDeque<[f64; 2]>>,
     height: f32,
     reset: bool,
 ) {
-    let color = if axis.contains("(J)") {
-        crate::theme::WARNING
-    } else {
-        crate::theme::ACCENT
+    if points.is_empty() && overlay.is_none_or(|points| points.is_empty()) {
+        ui.label(format!("No {} preview points yet.", series.label()));
+        return;
+    }
+    let color = match series {
+        PreviewSeries::KineticEnergy
+        | PreviewSeries::PotentialEnergy
+        | PreviewSeries::TotalEnergy => crate::theme::WARNING,
+        _ => crate::theme::ACCENT,
     };
-    let series = format!("{axis} · simulated");
     let mut plot = Plot::new(id)
         .height(height)
         .legend(Legend::default())
         .x_axis_label("Simulation time t (s)")
-        .y_axis_label(axis);
+        .y_axis_label(series.axis_label());
     if reset {
         plot = plot.reset();
     }
     plot.show(ui, |plot_ui| {
-        plot_ui.line(
-            Line::new(series.clone(), points.iter().copied().collect::<Vec<_>>()).color(color),
-        );
-        // A marker also makes the initial one-sample preview visible.
-        if let Some(latest) = points.back() {
-            plot_ui.points(Points::new(series, vec![*latest]).radius(2.5).color(color));
+        for (series, points, color) in [
+            (series, Some(points), color),
+            (
+                PreviewSeries::SmallAngleReference,
+                overlay,
+                crate::theme::WARNING,
+            ),
+        ] {
+            let Some(points) = points.filter(|points| !points.is_empty()) else {
+                continue;
+            };
+            let label = format!("{} ({}) · simulated", series.label(), series.unit());
+            plot_ui.line(
+                Line::new(label.clone(), points.iter().copied().collect::<Vec<_>>()).color(color),
+            );
+            // A marker also makes the initial one-sample preview visible.
+            if let Some(latest) = points.back() {
+                plot_ui.points(Points::new(label, vec![*latest]).radius(2.5).color(color));
+            }
         }
     });
 }
 
 #[cfg(test)]
 mod tests {
-    use physica_core::{DataProvenance, Dimension, Observable, ObservationSample};
+    use std::sync::Arc;
 
-    use super::{MAX_PREVIEW_POINTS, preview_value, push_bounded};
-    use std::collections::VecDeque;
+    use physica_classical::{PendulumModel, PendulumParameters};
+    use physica_core::{DataProvenance, Dimension, Observable, ObservationSample};
+    use physica_runtime::{SimulationSession, SimulationSnapshot};
+
+    use super::{
+        EnergyVariable, MAX_PREVIEW_POINTS, PlotPanel, PreviewSeries, PrimaryVariable, SeriesIssue,
+    };
+
+    fn session() -> SimulationSession {
+        let model = PendulumModel::new(PendulumParameters::default()).expect("valid model");
+        SimulationSession::new(Box::new(model), 0.01, None).expect("valid session")
+    }
+
+    fn sample_mut(snapshot: &mut SimulationSnapshot) -> &mut ObservationSample {
+        Arc::make_mut(snapshot.latest_sample.as_mut().expect("observation sample"))
+    }
+
+    // Use a distinctive fixture value so the test checks observation transport,
+    // not a reference recomputed from angle, parameters, state, or time in UI.
+    // This also works before the independently-owned sixth observable lands.
+    fn with_reference(session: &SimulationSession, value: f64) -> SimulationSnapshot {
+        let mut snapshot = session.snapshot();
+        let sample = sample_mut(&mut snapshot);
+        sample
+            .values
+            .retain(|value| value.id != "small_angle_reference");
+        sample.values.push(Observable {
+            id: "small_angle_reference".into(),
+            label: "Small-angle approximation".into(),
+            value_si: value,
+            dimension: Dimension::DIMENSIONLESS,
+            unit: "rad".into(),
+        });
+        snapshot
+    }
+
+    fn observed_point(snapshot: &SimulationSnapshot, series: PreviewSeries) -> [f64; 2] {
+        observed_id_point(snapshot, series.id())
+    }
+
+    fn observed_id_point(snapshot: &SimulationSnapshot, id: &str) -> [f64; 2] {
+        let sample = snapshot.latest_sample.as_ref().expect("sample");
+        let value = sample
+            .values
+            .iter()
+            .find(|value| value.id == id)
+            .expect("observable");
+        [sample.time_s, value.value_si]
+    }
 
     #[test]
-    fn preview_rejects_non_finite_and_dimensionally_invalid_values() {
-        let sample = ObservationSample {
-            time_s: 0.0,
-            values: vec![Observable {
-                id: "angle".into(),
-                label: "Angle".into(),
-                value_si: 1.0,
-                dimension: Dimension::LENGTH,
-                unit: "rad".into(),
-            }],
-            provenance: DataProvenance::Simulated,
-        };
-        assert_eq!(
-            preview_value(&sample, "angle", Dimension::DIMENSIONLESS, "rad"),
-            None
-        );
+    fn snapshot_history_coalesces_revisions_without_inventing_scientific_samples() {
+        let mut session = session();
+        let first = with_reference(&session, 17.25);
+        let mut panel = PlotPanel::default();
+        panel.append_latest(&first);
+        panel.append_latest(&first);
+        for _ in 0..10 {
+            session.step_once().expect("step");
+        }
+        let mut latest = with_reference(&session, -32.5);
+        sample_mut(&mut latest).values.reverse();
+        panel.append_latest(&latest);
+        panel.append_latest(&latest);
 
-        let mut non_finite = sample;
-        non_finite.values[0].dimension = Dimension::DIMENSIONLESS;
-        non_finite.values[0].value_si = f64::NAN;
+        assert_eq!(session.observations().len(), 11);
+        for series in PreviewSeries::ALL {
+            assert_eq!(
+                panel.history(series).points,
+                [
+                    observed_point(&first, series),
+                    observed_point(&latest, series)
+                ],
+                "{series:?} must retain exactly the two received samples by ID"
+            );
+            assert_eq!(panel.history(series).issue, None);
+        }
+        assert!(panel.notice.is_none());
+    }
+
+    #[test]
+    fn selections_immediately_use_retained_histories_with_matching_axes() {
+        let mut session = session();
+        let mut panel = PlotPanel::default();
+        let mut snapshots = Vec::new();
+        for reference in [17.25, -32.5, 8.75] {
+            let snapshot = with_reference(&session, reference);
+            panel.append_latest(&snapshot);
+            snapshots.push(snapshot);
+            session.step_once().expect("step");
+        }
+        let revision = panel.last_revision;
+        assert_eq!(panel.primary, PrimaryVariable::Angle);
+        assert_eq!(panel.energy, EnergyVariable::Total);
+        assert!(panel.show_small_angle);
+
+        for (primary, id, axis) in [
+            (
+                PrimaryVariable::AngularVelocity,
+                "angular_velocity",
+                "Angular velocity ω (rad/s)",
+            ),
+            (PrimaryVariable::Angle, "angle", "Angle θ (rad)"),
+        ] {
+            panel.primary = primary;
+            let expected: Vec<_> = snapshots
+                .iter()
+                .map(|snapshot| observed_id_point(snapshot, id))
+                .collect();
+            assert_eq!(
+                panel.primary_points().iter().copied().collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(primary.series().id(), id);
+            assert_eq!(primary.series().axis_label(), axis);
+            assert_eq!(
+                panel.overlay_points().is_some(),
+                primary == PrimaryVariable::Angle
+            );
+        }
+        for (energy, id, axis) in [
+            (
+                EnergyVariable::Kinetic,
+                "kinetic_energy",
+                "Kinetic energy (J)",
+            ),
+            (
+                EnergyVariable::Potential,
+                "potential_energy",
+                "Potential energy (J)",
+            ),
+            (EnergyVariable::Total, "total_energy", "Total energy (J)"),
+        ] {
+            panel.energy = energy;
+            let expected: Vec<_> = snapshots
+                .iter()
+                .map(|snapshot| observed_id_point(snapshot, id))
+                .collect();
+            assert_eq!(
+                panel.energy_points().iter().copied().collect::<Vec<_>>(),
+                expected
+            );
+            assert_eq!(energy.series().id(), id);
+            assert_eq!(energy.series().unit(), "J");
+            assert_eq!(energy.series().axis_label(), axis);
+        }
+        let reference_points = panel
+            .overlay_points()
+            .expect("default-on angle overlay")
+            .clone();
+        assert_eq!(reference_points[0], [0.0, 17.25]);
+        panel.show_small_angle = false;
+        assert!(panel.overlay_points().is_none());
+        panel.show_small_angle = true;
+        assert_eq!(panel.overlay_points(), Some(&reference_points));
         assert_eq!(
-            preview_value(&non_finite, "angle", Dimension::DIMENSIONLESS, "rad"),
-            None
+            panel.last_revision, revision,
+            "selection needs no new snapshot"
         );
     }
 
     #[test]
-    fn preview_buffer_evicts_oldest_point_at_capacity() {
-        let mut points = VecDeque::new();
-        for index in 0..=MAX_PREVIEW_POINTS {
-            push_bounded(&mut points, [index as f64, index as f64]);
+    fn every_series_evicts_oldest_received_points_at_capacity() {
+        let mut session = session();
+        let mut panel = PlotPanel::default();
+        let mut first_retained = None;
+        let mut last = None;
+        for index in 0..(MAX_PREVIEW_POINTS + 7) {
+            let snapshot = with_reference(&session, index as f64);
+            panel.append_latest(&snapshot);
+            if index == 7 {
+                first_retained = Some(snapshot.clone());
+            }
+            last = Some(snapshot);
+            session.step_once().expect("step");
         }
-        assert_eq!(points.len(), MAX_PREVIEW_POINTS);
-        assert_eq!(points.front(), Some(&[1.0, 1.0]));
-        assert_eq!(points.back(), Some(&[MAX_PREVIEW_POINTS as f64; 2]));
+        let first_retained = first_retained.expect("first retained snapshot");
+        let last = last.expect("last received snapshot");
+        for series in PreviewSeries::ALL {
+            let history = panel.history(series);
+            assert_eq!(history.points.len(), MAX_PREVIEW_POINTS, "{series:?}");
+            assert_eq!(
+                history.points.front(),
+                Some(&observed_point(&first_retained, series))
+            );
+            assert_eq!(history.points.back(), Some(&observed_point(&last, series)));
+        }
+    }
+
+    #[test]
+    fn generation_reset_clears_all_histories_when_initial_reset_snapshot_was_coalesced() {
+        let mut session = session();
+        let mut panel = PlotPanel::default();
+        panel.append_latest(&with_reference(&session, 1.25));
+        for _ in 0..2 {
+            session.step_once().expect("step");
+        }
+        let before = with_reference(&session, 2.5);
+        panel.append_latest(&before);
+        panel.primary = PrimaryVariable::AngularVelocity;
+        panel.energy = EnergyVariable::Potential;
+        panel.show_small_angle = false;
+
+        session.reset().expect("reset");
+        for _ in 0..5 {
+            session.step_once().expect("step after reset");
+        }
+        let after = with_reference(&session, -5.75);
+        assert!(after.time_s > before.time_s);
+        assert!(after.observation_count > before.observation_count);
+        assert!(after.revision > before.revision);
+        assert_ne!(after.generation, before.generation);
+        assert!(panel.append_latest(&after));
+        assert!(!panel.append_latest(&after));
+        for series in PreviewSeries::ALL {
+            assert_eq!(
+                panel.history(series).points,
+                [observed_point(&after, series)]
+            );
+        }
+        assert_eq!(panel.primary, PrimaryVariable::AngularVelocity);
+        assert_eq!(panel.energy, EnergyVariable::Potential);
+        assert!(!panel.show_small_angle, "reset preserves display choices");
+    }
+
+    #[test]
+    fn fallback_reset_signals_clear_every_history() {
+        let mut session = session();
+        let first = with_reference(&session, 1.25);
+        for _ in 0..2 {
+            session.step_once().expect("step");
+        }
+        let latest = with_reference(&session, 2.5);
+        for signal in ["revision", "count", "parameters", "metadata", "time"] {
+            let mut panel = PlotPanel::default();
+            panel.append_latest(&first);
+            panel.append_latest(&latest);
+            let mut changed = latest.clone();
+            changed.revision += 1;
+            changed.observation_count += 1;
+            changed.time_s += 0.01;
+            sample_mut(&mut changed).time_s += 0.01;
+            match signal {
+                "revision" => changed.revision = latest.revision - 1,
+                "count" => changed.observation_count = 1,
+                "parameters" => Arc::make_mut(&mut changed.parameters)
+                    .set_from_metadata(&changed.model_metadata, "initial_angle", 0.75)
+                    .expect("valid changed parameter"),
+                "metadata" => changed.metadata.solver_version = "different".into(),
+                "time" => sample_mut(&mut changed).time_s = first.time_s,
+                _ => unreachable!(),
+            }
+            assert!(panel.append_latest(&changed), "{signal} resets the view");
+            for series in PreviewSeries::ALL {
+                assert_eq!(
+                    panel.history(series).points,
+                    [observed_point(&changed, series)],
+                    "{signal} must clear {series:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_series_are_skipped_independently_with_specific_cached_notices() {
+        let mut session = session();
+        let first = with_reference(&session, 1.25);
+        session.step_once().expect("step");
+        let latest = with_reference(&session, 2.5);
+        session.step_once().expect("recovery step");
+        let recovered = with_reference(&session, -3.75);
+        for series in PreviewSeries::ALL {
+            for issue in [
+                SeriesIssue::Missing,
+                SeriesIssue::Duplicate,
+                SeriesIssue::NonFinite,
+                SeriesIssue::WrongDimension,
+                SeriesIssue::WrongUnit,
+            ] {
+                let mut invalid = latest.clone();
+                let values = &mut sample_mut(&mut invalid).values;
+                let index = values
+                    .iter()
+                    .position(|value| value.id == series.id())
+                    .expect("value");
+                match issue {
+                    SeriesIssue::Missing => {
+                        values.remove(index);
+                    }
+                    SeriesIssue::Duplicate => values.push(values[index].clone()),
+                    SeriesIssue::NonFinite => values[index].value_si = f64::NAN,
+                    SeriesIssue::WrongDimension => values[index].dimension = Dimension::LENGTH,
+                    SeriesIssue::WrongUnit => values[index].unit = "incompatible".into(),
+                }
+                let mut panel = PlotPanel::default();
+                panel.append_latest(&first);
+                panel.append_latest(&invalid);
+                assert_eq!(panel.history(series).issue, Some(issue), "{series:?}");
+                assert_eq!(
+                    panel.history(series).points,
+                    [observed_point(&first, series)]
+                );
+                for other in PreviewSeries::ALL
+                    .into_iter()
+                    .filter(|other| *other != series)
+                {
+                    assert_eq!(
+                        panel.history(other).points.len(),
+                        2,
+                        "{other:?} remains usable"
+                    );
+                    assert_eq!(panel.history(other).issue, None);
+                }
+                // Selecting a previously hidden invalid value uses its cached
+                // issue/history immediately, without receiving another snapshot.
+                match series {
+                    PreviewSeries::Angle => panel.primary = PrimaryVariable::Angle,
+                    PreviewSeries::AngularVelocity => {
+                        panel.primary = PrimaryVariable::AngularVelocity
+                    }
+                    PreviewSeries::KineticEnergy => panel.energy = EnergyVariable::Kinetic,
+                    PreviewSeries::PotentialEnergy => panel.energy = EnergyVariable::Potential,
+                    PreviewSeries::TotalEnergy => panel.energy = EnergyVariable::Total,
+                    PreviewSeries::SmallAngleReference => panel.show_small_angle = true,
+                }
+                assert_eq!(panel.history(series).issue, Some(issue));
+                panel.append_latest(&latest);
+                assert_eq!(
+                    panel.history(series).issue,
+                    Some(issue),
+                    "same revision is immutable"
+                );
+                panel.append_latest(&recovered);
+                assert_eq!(
+                    panel.history(series).issue,
+                    None,
+                    "new valid sample clears the notice"
+                );
+                assert_eq!(
+                    panel.history(series).points,
+                    [
+                        observed_point(&first, series),
+                        observed_point(&recovered, series)
+                    ],
+                    "recovery preserves the previous valid history"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn missing_optional_reference_keeps_original_five_observables_available() {
+        let mut snapshot = with_reference(&session(), 1.25);
+        sample_mut(&mut snapshot)
+            .values
+            .retain(|value| value.id != "small_angle_reference");
+        let mut panel = PlotPanel::default();
+        panel.append_latest(&snapshot);
+        for series in PreviewSeries::ALL
+            .into_iter()
+            .filter(|series| *series != PreviewSeries::SmallAngleReference)
+        {
+            assert_eq!(
+                panel.history(series).points,
+                [observed_point(&snapshot, series)]
+            );
+            assert_eq!(panel.history(series).issue, None);
+        }
+        let reference = panel.history(PreviewSeries::SmallAngleReference);
+        assert!(reference.points.is_empty());
+        assert_eq!(reference.issue, Some(SeriesIssue::Missing));
+        assert!(panel.overlay_points().is_some());
+        panel.primary = PrimaryVariable::AngularVelocity;
+        assert!(panel.overlay_points().is_none());
+    }
+
+    #[test]
+    fn absent_sample_nonfinite_time_and_unsimulated_data_do_not_append_points() {
+        let mut session = session();
+        let first = with_reference(&session, 1.25);
+        session.step_once().expect("step");
+        let latest = with_reference(&session, 2.5);
+        for invalidity in [
+            "absent",
+            "nan-time",
+            "infinite-time",
+            "metadata-provenance",
+            "sample-provenance",
+        ] {
+            let mut invalid = latest.clone();
+            match invalidity {
+                "absent" => invalid.latest_sample = None,
+                "nan-time" => sample_mut(&mut invalid).time_s = f64::NAN,
+                "infinite-time" => sample_mut(&mut invalid).time_s = f64::INFINITY,
+                "metadata-provenance" => invalid.metadata.provenance = DataProvenance::Imported,
+                "sample-provenance" => {
+                    sample_mut(&mut invalid).provenance = DataProvenance::Experimental
+                }
+                _ => unreachable!(),
+            }
+            let mut panel = PlotPanel::default();
+            panel.append_latest(&first);
+            panel.append_latest(&invalid);
+            assert!(
+                panel.notice.is_some(),
+                "{invalidity} must explain why data is unavailable"
+            );
+            for series in PreviewSeries::ALL {
+                if invalidity == "metadata-provenance" {
+                    assert!(
+                        panel.history(series).points.is_empty(),
+                        "metadata change clears old run"
+                    );
+                } else {
+                    assert_eq!(
+                        panel.history(series).points,
+                        [observed_point(&first, series)]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn infinite_values_never_enter_any_series_history() {
+        for value in [f64::INFINITY, f64::NEG_INFINITY] {
+            let mut snapshot = with_reference(&session(), value);
+            for observable in &mut sample_mut(&mut snapshot).values {
+                observable.value_si = value;
+            }
+            let mut panel = PlotPanel::default();
+            panel.append_latest(&snapshot);
+            for series in PreviewSeries::ALL {
+                assert!(panel.history(series).points.is_empty());
+                assert_eq!(panel.history(series).issue, Some(SeriesIssue::NonFinite));
+            }
+        }
     }
 }
