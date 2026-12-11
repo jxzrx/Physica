@@ -6,6 +6,8 @@ Physica is an interactive desktop environment for physical simulations. Run a no
 
 ## First preview
 
+Download the [0.1.0 preview release](https://github.com/jxzrx/Physica/releases/tag/v0.1.0), including the Linux ARM64 package and SHA-256 checksums.
+
 Version 0.1.0 is a prerelease. The available native package targets **Linux ARM64 (aarch64)** and is tested on the documented Arch Linux/Wayland host. It requires a graphical session and the system graphics libraries; it is not a universal Linux binary. Other platforms can build from source, but their native execution has not been verified here.
 
 Extract the release archive, then launch `./physica-ui` from its directory. Read the included `INSTALL.md` for requirements and [release notes](docs/releases/v0.1.0.md) for verification and limitations. Ready-to-open projects are in [`examples/oscillators/`](examples/oscillators/).

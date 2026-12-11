@@ -1,6 +1,6 @@
 # GitHub prerelease — 2026-12-11
 
-GH-RELEASE-01 packages the accepted pendulum/oscillator checkpoint as the unsigned **0.1.0 preview**. User authorization covers the public repository and prerelease. Repository: https://github.com/jxzrx/Physica. The local release gates pass. Publication is blocked by GitHub's missing `workflow` scope; an actual push was rejected for `.github/workflows/ci.yml`, leaving the repository empty.
+**GH-RELEASE-01 completed.** The accepted pendulum/oscillator checkpoint is published as the unsigned [Physica 0.1.0 preview](https://github.com/jxzrx/Physica/releases/tag/v0.1.0) in the public repository https://github.com/jxzrx/Physica. The release is explicitly a prerelease, not a draft. User authorization covered publication. Local package gates and remote download verification pass; hosted CI could not start because GitHub reports an account billing lock.
 
 ## Exact source and carried-forward verification
 
@@ -25,18 +25,19 @@ Some earlier automation attempts lost focus after closing the file chooser and s
 
 `scripts/package_release.py` assembles the Linux aarch64 executable, guides, examples, project license texts, reports, build provenance, system dependencies, third-party notices and SHA-256 checksum. The native dependency graph includes 304 third-party Rust packages including build tools. All four bundled font notice files are present. The ELF requires glibc 2.43 or newer; the build was tested on Arch Linux/Wayland. No other-platform execution, signing, universal distribution compatibility or stable-release completion is claimed.
 
-The assembled candidate passed actual extraction into a fresh temporary directory, SHA-256 verification, binary SHA-256 comparison, executable permissions, AArch64 ELF-header inspection and linked-library resolution. Every included guide/example/report was compared byte-for-byte to its source; all three example JSON files and 304 dependency records were parsed, required files were present, and the four bundled font notices were checked. The final documentation checkpoint is packaged again into `dist/v0.1.0-final/` so BUILD_INFO identifies its exact tagged commit; run the same extraction/checksum check on that final output before upload. Source, dependency, test and example blobs remain unchanged from the accepted checkpoint. The task registry validates 27 unique tasks with acyclic dependencies, and the staged source credential-pattern scan and whitespace checks passed.
+The candidate and final archive both passed actual extraction into fresh temporary directories, SHA-256 verification, binary SHA-256 comparison, executable permissions, AArch64 ELF-header inspection and linked-library resolution. Every included guide/example/report was compared byte-for-byte to its source; all three example JSON files and 304 dependency records were parsed, required files were present, and the four bundled font notices were checked. Final output is in `dist/v0.1.0-final/`; BUILD_INFO identifies release commit `3a347f5b3efc9660475ab4f9c0ae590e66a9b34e`. Source, dependency, test and example blobs remain unchanged from the accepted checkpoint. The task registry validates 27 unique tasks with acyclic dependencies, and the staged source credential-pattern scan and whitespace checks passed.
 
-The initial push had no Git credential helper configured. An explicit per-command GitHub CLI helper reached GitHub, which rejected the push: `refusing to allow an OAuth App to create or update workflow .github/workflows/ci.yml without workflow scope`. No token is written to project files or command arguments. Authenticated account `jxzrx` currently has `repo`, `read:org` and `gist`; a renewed device authorization must grant `workflow`. This is GitHub authentication, not an additional user approval for the already requested release.
+Initial publication was blocked by the missing GitHub `workflow` scope. The user completed device authorization, and the account now has the required scope. An explicit per-command GitHub CLI credential helper supplied authentication without writing a token to project files or command arguments.
 
-Remote branch/tag/release and downloaded asset hashes must be checked after publication. The broader RELEASE-01 stable gate remains blocked separately.
+The source branch and annotated `v0.1.0` tag were pushed atomically. Remote tag object `f6ce7366857f9968be9da53a5f0dbadc8e416b64` peels to `3a347f5b3efc9660475ab4f9c0ae590e66a9b34e`, matching the package provenance. GitHub release creation with `--verify-tag --prerelease` returned the release URL above; API inspection confirms publication at 2026-12-11 14:59:57 UTC and both assets uploaded:
 
-Resume from this worktree on `release/0.1.0`. A local annotated `v0.1.0` tag identifies the prepared release. With `workflow` scope available, run:
+| Asset | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `physica-0.1.0-linux-aarch64.tar.gz` | 13,689,091 | `8a8cc822dcbc60255acf85aa5c497bd825ff5b7687fb0bcbeec232dc1e76bf14` |
+| `SHA256SUMS` | 101 | `abd5ac5b8db53cf985b8e2a885732afc616068cb21c813d08340cebee3ff24cd` |
 
-```sh
-git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin 'v0.1.0^{commit}:refs/heads/main'
-git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin refs/tags/v0.1.0
-gh release create v0.1.0 --repo jxzrx/Physica --verify-tag --prerelease --title 'Physica 0.1.0 — First preview' --notes-file docs/releases/v0.1.0.md dist/v0.1.0-final/physica-0.1.0-linux-aarch64.tar.gz dist/v0.1.0-final/SHA256SUMS
-```
+Downloaded both assets from the actual release into a fresh directory using `gh release download`. Each SHA-256 matches the local file and GitHub's asset digest, and `sha256sum -c SHA256SUMS` passed against the downloaded archive. The release tag/archive are retained unchanged; main receives this publication report as a documentation-only follow-up.
 
-Record the returned URL and compare freshly downloaded asset hashes before completing GH-RELEASE-01. Preserve the existing release tag and archive when adding a follow-up publication report on main.
+## Hosted CI and remaining scope
+
+The first push triggered [CI run 48808443435](https://github.com/jxzrx/Physica/actions/runs/48808443435). All four jobs ended before executing any steps. Check-run annotations state: **"The job was not started because your account is locked due to a billing issue."** This is not evidence of a Rust build/test failure or success on those runners. No hosted-platform verification is claimed, and no billing setting was changed. After the account issue is resolved, rerun the existing workflow. The local Linux ARM64 package is the only binary published; the broader RELEASE-01 performance/cross-platform/stable gate remains separate.

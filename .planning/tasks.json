@@ -384,14 +384,14 @@
       "agent": "00",
       "wave": 3,
       "priority": "P1",
-      "status": "blocked",
+      "status": "completed",
       "depends_on": ["OSC-SCENARIO-01"],
       "estimated_complexity": "M",
       "owned_paths": ["README.md", "CHANGELOG.md", "LICENSE-MIT", "LICENSE-APACHE", "scripts/package_release.py", "docs/releases/", ".planning/reports/github-release.md"],
       "deliverables": ["Optimized native package and SHA-256 checksums", "Versioned release notes", "Public GitHub repository and prerelease"],
       "acceptance_criteria": ["Reviewed source and existing tests remain unchanged", "Optimized Linux ARM64 executable launches on the tested native host", "Extracted package includes examples, guides and dependency notices", "GitHub repository, prerelease and uploaded artifact hashes are verified"],
-      "verification_commands": ["cargo build -p physica-ui --release --locked -j 2", "python3 scripts/package_release.py --help", "Native optimized-binary smoke test", "gh release view v0.1.0 --repo OWNER/Physica"],
-      "risks": ["GitHub publication depends on user device sign-in", "Local ARM64/glibc artifact does not establish other-platform support", "Broader stable-release gates remain separate"]
+      "verification_commands": ["cargo build -p physica-ui --release --locked -j 2", "python3 scripts/package_release.py --help", "Native optimized-binary smoke test", "gh release view v0.1.0 --repo jxzrx/Physica", "Download both release assets and verify SHA-256 against local files and SHA256SUMS"],
+      "risks": ["GitHub hosted CI cannot start while the account is locked for a billing issue", "Local ARM64/glibc artifact does not establish other-platform support", "Broader stable-release gates remain separate"]
     },
     {
       "id": "RELEASE-01",
