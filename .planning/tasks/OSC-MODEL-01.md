@@ -1,6 +1,6 @@
 # OSC-MODEL-01 — Harmonic, damped and driven spring oscillator
 
-Owner: Agent03. Wave 3, priority P1. Status: prepared; start only after SLICE-04 is accepted by Agent00. This task is not an implementation or a scientific signoff.
+Owner: Agent03. Wave 3, priority P1. Status: verified for the documented headless model scope, 2026-12-11. Implementation `eeb6750`; 38 classical package tests pass (22 oscillator); independent Agent12 scientific/source review integrated as `49ed37f`. See `.planning/reports/oscillator-science-review.md` and `oscillator-integration-gate.md` for source identities, errors, conditions and limits. Complete UI scenario acceptance is tracked separately as OSC-SCENARIO-01.
 
 ## Inputs and owned paths
 

@@ -19,7 +19,7 @@
 
 - `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
-- `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference; recovered spring oscillator `eeb6750` implements harmonic/damped/driven equations, seven SI parameters and twelve observables. Its 22 tests pass; independent science review is pending.
+- `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference; recovered spring oscillator `eeb6750` implements harmonic/damped/driven equations, seven SI parameters and twelve observables. Its 22 tests pass; independent Agent12 science/source review is integrated as `49ed37f`, with no blocker in the documented headless scope.
 - PEND-COMP-01 integrated as `e44d56a`: sixth `small_angle_reference` observable is computed in the model. Plot selectors/overlay integrated as `0ddfae0`. Independent scoped science/source review `7e67159` recovered and integrated as `9a76f2d`; no blocker found in its tested scope.
 - `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
@@ -34,7 +34,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. OSC-MODEL-01 recovered from clean committed Agent03 branch `3d59628`, integrated as `eeb6750`. Independent Agent12 science review is active in `/tmp/opencode/physica-oscillator-science`, session `ses_d9b294c61ffeu6OgIDT8X9hQA2`. Await automatic handoff; do not duplicate review.
+1. OSC-MODEL-01 is verified for the documented headless scope. Independent Agent12 review `80bda96` integrated as `49ed37f`: derivations, dimensions, signs, failure boundaries and a separate 75-digit matrix-exponential oracle pass. Exact reviewed model/core/integrator/runtime/project blobs match integration; later workflow changes only add hand-authored example inputs. Complete UI acceptance remains separate.
 2. OSC-SCENARIO-01 Agent07 UI implementation is active in `/tmp/opencode/physica-oscillator-ui-01`, session `ses_d9b2974e0ffeOyzR2sfF7y4Evd`, base `90e5c9f`. Agent00 owns additive project dispatch and workflow integration tests. No concurrent Cargo builds. User/native acceptance and independent UI review follow integration.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
