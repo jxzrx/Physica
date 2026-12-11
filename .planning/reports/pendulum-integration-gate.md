@@ -5,6 +5,7 @@
 **SLICE-04 accepted for the documented native Linux/Wayland pendulum workflow.** Source correction `6794291`, independent camera review `a35eba4`, comparison review `9a76f2d`. The source scene blob `2cc152d6346ed1c347c18cb02897c3403ed8de49` matches the reviewed correction. No physical equations or project schema changed in the camera fix.
 
 - Targeted `cargo test -p physica-ui --locked -j 2 scene_view::tests`: all 12 scene tests passed. Four new regressions use actual egui frames, runtime 1 → 100 → 0.5 m configurations, drag/wheel/Fit input, resizing, glyph containment and pointer anchoring.
+- After fast-forwarding the accepted source into the original project checkout, the same targeted scene command passed all 12 tests there. The pre-existing README edit remained unchanged.
 - `cargo test --workspace --locked -j 2`: **104 tests passed** (103 unit + 1 scientific workflow integration test).
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --locked -j 2 -- -D warnings`, `cargo build -p physica-ui --locked -j 2` passed. Builds used the original shared target directory, one Cargo command at a time.
 - Actual rebuilt native app, PID 25470: 100 m pendulum and full rod/bob visible in a 717×926 logical-point window. Maximizing to 1478×926 refitted the canvas while the run continued; the bob and trail stayed inside it. The metre grid/scale, angle/reference curves and angular-velocity history were inspected.

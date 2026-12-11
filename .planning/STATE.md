@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 accepted on the tested Linux host; Wave 3 oscillator prepared. **Git:** original checkout `/home/convulsive/Documents/Default Project` on `integrate/session-recovery`; isolated integration branch `integrate/wave3-completion`. The original README edit is preserved. **Build:** Rust 1.100.1; 104 workspace tests, formatting, clippy and native debug build passed after the camera correction. Native 100 m and 0.5 m scenes inspected.
+**Updated:** 2026-12-11. **Phase:** Wave 2 accepted on the tested Linux host; Wave 3 oscillator model in progress. **Git:** original checkout `/home/convulsive/Documents/Default Project` on `integrate/session-recovery`; camera integration branch `integrate/wave3-completion` was fast-forwarded. The original README edit is preserved. **Build:** Rust 1.100.1; 104 workspace tests, formatting, clippy and native debug build passed after the camera correction. Native 100 m and 0.5 m scenes inspected; all 12 scene tests also passed after integration into the original checkout.
 
 ## Environment
 
@@ -33,7 +33,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Start the spring oscillator after this accepted Wave 2 checkpoint using `.planning/contracts/oscillator.md`, `.planning/contracts/experiment-catalog.md` and `.planning/tasks/OSC-MODEL-01.md`. Its model task is prepared; no oscillator implementation is claimed yet.
+1. OSC-MODEL-01 is running in `/tmp/opencode/physica-oscillator-model-01`, branch `task/oscillator-model-01`, base `70ce940`, assigned to isolated Agent03. Subagent session `ses_d9b708a99ffeXfycrGLVExKLfk`. Do not poll or duplicate its work; integrate its completed report/source after the automatic handoff. No oscillator implementation is verified yet.
 2. Complete harmonic/damped/driven presets as one new model and a finished UI/project/CSV scenario, followed by independent scientific review. No concurrent Cargo builds.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
@@ -45,7 +45,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 - Actual Wayland save, reopen, CSV success and dialog cancellation passed. The UI and plots continued updating with Open visible (32.58 → 61.05 simulated seconds). Export parsed independently: 1473 samples, 7365 rows, 0–14.72 s, correct SI parameter JSON and simulated labels.
 - Detailed acceptance: `.planning/reports/pendulum-integration-gate.md`. A later maximized capture showed another terminal and is not accepted as Physica visual evidence. The app exited successfully during server restart.
 - Final local Wave 2 checkpoint: 103 unit tests + 1 scientific workflow integration test pass, as do formatting, workspace clippy and native build. Live angle/reference and angular-velocity histories were displayed. The corrected native 100 m scene fits at 717×926 and 1478×926 window sizes; opening 0.5 m refits. Independent comparison and camera reports are integrated.
-- SLICE-04 is accepted for the documented native Linux workflow. This is not a stable release or verification of other platforms. Oscillator work is the next prepared scenario.
+- SLICE-04 is accepted for the documented native Linux workflow. This is not a stable release or verification of other platforms. Oscillator model work has started after Agent00 approved its implementation contract in `70ce940`.
 
 ## Known blockers / claims
 

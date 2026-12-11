@@ -11,7 +11,7 @@
 - Final recovery integration: 87 workspace tests (86 unit + 1 integration), formatting, clippy with warnings denied and native debug UI build passed. Core/integrators/classical/analysis also compiled for wasm32-unknown-unknown.
 - Independent final review closed REC-01–05 for their named reproductions. See `.planning/reports/recovery-final-review.md`; earlier FAIL reports are historical and superseded only for those rechecked claims.
 - Native Wayland project save/reopen and CSV export succeeded through actual dialogs. CSV independently parsed as 1473 samples / 7365 rows over 0–14.72 s. With Open still visible, simulation/plots advanced from 32.58 to 61.05 s. Cancellation returned control; no unresponsive warning occurred in this run.
-- Background file workflow, project identity and exact optional step limits are integrated. Wave 2 is accepted for the documented native Linux scenario. Spring oscillator implementation is the next prepared task; cooling remains a separate proposed scenario.
+- Background file workflow, project identity and exact optional step limits are integrated. Wave 2 is accepted for the documented native Linux scenario. Agent03 has started OSC-MODEL-01 in its isolated worktree after contract approval `70ce940`; its code/tests are not yet integrated or verified. Cooling remains a separate proposed scenario.
 - This section supersedes stale next-action/build-status statements in the historical log below. Detailed evidence: `.planning/reports/pendulum-integration-gate.md`.
 
 ## Session recovery / Wave 2 integration
