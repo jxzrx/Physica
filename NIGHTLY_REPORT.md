@@ -4,12 +4,14 @@
 
 ## Current verified checkpoint
 
-- Analytical reference integration `e44d56a`: 93 workspace tests, formatting and clippy passed. Reference is a sixth full-recording observable; plot controls and independent reference review remain in progress.
+- Recovered comparison/selector checkpoint: 100 workspace tests (99 unit + 1 integration), formatting and workspace clippy passed. Independent comparison/source report `7e67159` is integrated as `9a76f2d`. Native angle/reference comparison and angular-velocity selection displayed.
+- User reported L=100 m does not fit. Root cause: minimum 8 points/m camera scale and fit performed only once. VIEW-FIT-01 is assigned in an isolated worktree; final Wave 2 acceptance waits for this correction. Original worktree's README edit is preserved.
+- Analytical reference integration `e44d56a` and plot selection `0ddfae0` publish the sixth full-recording observable and use separate bounded histories with matching axes.
 - Task registry validation is now reproducible with `python3 scripts/check_planning.py`: 23 unique tasks, required ownership/acceptance fields and acyclic dependencies. Manual malformed-registry probes rejected cycles, unknown/duplicate IDs, missing owners and path traversal.
 - Final recovery integration: 87 workspace tests (86 unit + 1 integration), formatting, clippy with warnings denied and native debug UI build passed. Core/integrators/classical/analysis also compiled for wasm32-unknown-unknown.
 - Independent final review closed REC-01–05 for their named reproductions. See `.planning/reports/recovery-final-review.md`; earlier FAIL reports are historical and superseded only for those rechecked claims.
 - Native Wayland project save/reopen and CSV export succeeded through actual dialogs. CSV independently parsed as 1473 samples / 7365 rows over 0–14.72 s. With Open still visible, simulation/plots advanced from 32.58 to 61.05 s. Cancellation returned control; no unresponsive warning occurred in this run.
-- Background file workflow, project identity and exact optional step limits are integrated. Full Wave 2 exit still needs plot selection and visible analytical comparison. Oscillator/cooling contracts are researched, not implementations.
+- Background file workflow, project identity and exact optional step limits are integrated. Full Wave 2 exit waits for the camera correction and final scoped acceptance. Oscillator/cooling contracts are researched, not implementations.
 - This section supersedes stale next-action/build-status statements in the historical log below. Detailed evidence: `.planning/reports/pendulum-integration-gate.md`.
 
 ## Session recovery / Wave 2 integration

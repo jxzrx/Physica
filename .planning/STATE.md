@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 final user-facing acceptance. **Git:** `integrate/session-recovery`; prior work preserved. **Build:** Rust 1.100.1; 93 workspace tests, formatting and clippy passed after adding the analytical reference. Native debug and WASM kernel builds passed at the earlier recovery checkpoint; updated plot UI still pending.
+**Updated:** 2026-12-11. **Phase:** Wave 2 final acceptance / user-reported camera correction. **Git:** `integrate/wave3-completion` in `/tmp/opencode/physica-wave3-completion`; original worktree and its README edit preserved. **Build:** Rust 1.100.1; 100 workspace tests, formatting and clippy passed at the recovered plot checkpoint. Native debug UI executed; camera correction pending.
 
 ## Environment
 
@@ -10,7 +10,7 @@
 
 ## Verified research
 
-- Published egui manifests: eframe 0.38 requires egui 0.38; egui_plot 0.39 requires egui 0.38; egui-wgpu 0.38 expects WGPU 30.x. Cargo resolved the workspace lockfile, but the UI package still needs an actual build.
+- Published egui manifests: eframe 0.38 requires egui 0.38; egui_plot 0.39 requires egui 0.38; egui-wgpu 0.38 expects WGPU 30.x. Workspace compilation and native Linux execution have passed.
 - Rapier 0.36.1 has distinct dimension/precision crates and uses nalgebra 0.35; only rigid body/contact role in product.
 - Independent scientists recommend separate capabilities for ODE/PDE/contact/stochastic, scoped reproducibility and analytical/convergence tests.
 - Independent architecture review recommends one owner worker, bounded channels, no UI blocking, separate checkpoint/project/undo, JSON v1 and optional GPU/WASM.
@@ -20,7 +20,7 @@
 - `physica-core`: typed parameter/model metadata, each parameter carries SI value + canonical unit + seven-base-dimension exponents, ODE/observable/provenance contracts and finite/domain validation.
 - `physica-integrators`: fixed-step RK4, typed diagnostics, exponential analytic refinement test.
 - `physica-classical`: nonlinear simple pendulum with energy observables and AGM finite-amplitude period reference.
-- PEND-COMP-01 integrated as `e44d56a`: sixth `small_angle_reference` observable is computed in the model. Its six new tests pass; independent science review is running. Plot selection/overlay integration is pending.
+- PEND-COMP-01 integrated as `e44d56a`: sixth `small_angle_reference` observable is computed in the model. Plot selectors/overlay integrated as `0ddfae0`. Independent scoped science/source review `7e67159` recovered and integrated as `9a76f2d`; no blocker found in its tested scope.
 - `physica-runtime`: transactional configuration and observations, shared immutable state/samples, bounded queues, request/completion IDs, reset generations, 64 MiB retained-output budget and a full-recording request separate from previews.
 - `physica-analysis`: common observation extraction, linear least-squares and RustFFT amplitude spectrum tests.
 - `physica-project`: strict versioned JSON DTO, 8 MiB input cap, model validation, sibling-temp save, round-trip/unknown-field tests.
@@ -32,8 +32,8 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Finish plot variable selection and visible analytical comparison for the Wave 2 exit. Approved contract: `.planning/contracts/pendulum-comparison.md`; two isolated agents own the model and plot respectively. No concurrent Cargo builds.
-2. Recheck the completed user journey and record scoped acceptance; then implement the spring oscillator using the prepared contract.
+1. Finish VIEW-FIT-01: user reports L=100 m does not fit. Confirmed camera floor of 8 points/m and fit-once state. Approved correction: `.planning/contracts/pendulum-view-fit.md`; isolated Agent06 owns scene/report. No concurrent Cargo builds.
+2. Verify corrected long/short-length native rendering and record Wave 2 acceptance; then implement the spring oscillator using the prepared contract.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
 
@@ -43,12 +43,13 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 - REC-01–05 are closed for their concrete reproductions. Source hashes, independent reasoning and limitations are in `.planning/reports/recovery-final-review.md`.
 - Actual Wayland save, reopen, CSV success and dialog cancellation passed. The UI and plots continued updating with Open visible (32.58 → 61.05 simulated seconds). Export parsed independently: 1473 samples, 7365 rows, 0–14.72 s, correct SI parameter JSON and simulated labels.
 - Detailed acceptance: `.planning/reports/pendulum-integration-gate.md`. A later maximized capture showed another terminal and is not accepted as Physica visual evidence. The app exited successfully during server restart.
-- Next-wave oscillator work remains a contract until the remaining Wave 2 user-facing criteria pass.
+- Current plot checkpoint: 99 unit tests + 1 integration test pass, as do formatting and workspace clippy. Live native curve comparison and angular-velocity selection were displayed; independent comparison report is integrated. New camera defect blocks final Wave 2 exit.
+- Next-wave oscillator work remains a contract until the camera correction and remaining Wave 2 user-facing criteria pass.
 
 ## Known blockers / claims
 
 - System package installation is blocked by sudo authentication. Avoid asserting a UI dependency failure until Cargo says what is missing.
 - Non-UI command passed after explicit-dimension DTO and pendulum-period convergence changes: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
-- Native debug UI build and the tested Wayland file workflow pass. Plot selection and analytical comparison are still being finished. No release artifact, other-OS execution or signing has been verified.
+- Native debug UI and the tested Wayland file workflow pass. Plot selection and analytical comparison are integrated; 100 m camera fitting is being corrected. No release artifact, other-OS execution or signing has been verified.
 - Worktree parallelism should be limited to at most 2 active code agents, no concurrent Cargo compilation. Leave wide review/research tasks independent.
