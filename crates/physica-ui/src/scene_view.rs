@@ -21,6 +21,11 @@
 //! than the glyph margin cannot enclose the glyphs. Unrepresentable grid ticks
 //! are omitted; finite screen-coordinate limits still apply in manual views.
 //! Runtime generations clear trails across resets, including coalesced resets.
+//!
+//! The oscillator schematic reads only `position_x` and `position_y` published
+//! in metres with LENGTH dimensions. Support/rail/coil/glyph dimensions are
+//! decorative screen geometry, not rest length, stops or physical radii. Its
+//! camera fits observed positions; it evaluates no oscillator equations.
 
 use std::{collections::VecDeque, sync::Arc};
 
@@ -54,6 +59,7 @@ struct Palette {
 /// Draws the current simple-pendulum snapshot without changing simulation state.
 #[derive(Debug)]
 pub struct SceneView {
+    oscillator: bool,
     generation: Option<u64>,
     points_per_meter: f64,
     pan: Vec2,
@@ -69,6 +75,7 @@ pub struct SceneView {
 impl Default for SceneView {
     fn default() -> Self {
         Self {
+            oscillator: false,
             generation: None,
             points_per_meter: INITIAL_POINTS_PER_METER,
             pan: Vec2::ZERO,
@@ -84,8 +91,22 @@ impl Default for SceneView {
 }
 
 impl SceneView {
+    pub(crate) fn for_model(model_id: &str) -> Self {
+        Self {
+            oscillator: model_id == physica_classical::OscillatorModel::ID,
+            ..Default::default()
+        }
+    }
+
     /// Paint the scene for the latest immutable snapshot, or an empty state.
     pub fn ui(&mut self, ui: &mut Ui, snapshot: Option<&SimulationSnapshot>) {
+        if let Some(snapshot) = snapshot {
+            self.oscillator = snapshot.model_metadata.id == physica_classical::OscillatorModel::ID;
+        }
+        if self.oscillator {
+            self.oscillator_ui(ui, snapshot);
+            return;
+        }
         let scene = snapshot.and_then(ValidatedSnapshot::from_snapshot);
         let mut fit_requested = false;
         ui.horizontal_wrapped(|ui| {
@@ -151,7 +172,7 @@ impl SceneView {
                         if snapshot.is_some() {
                             "Pendulum snapshot unavailable or invalid".to_owned()
                         } else {
-                            "Waiting for pendulum snapshot".to_owned()
+                            "Waiting for simulation snapshot".to_owned()
                         }
                     },
                     |status| format!("Simulation unavailable: {status}"),
@@ -230,28 +251,28 @@ impl SceneView {
     }
 
     fn update_trail(&mut self, scene: ValidatedSnapshot<'_>) {
+        self.update_position_trail(scene.snapshot, scene.bob_world_m);
+    }
+
+    fn update_position_trail(&mut self, snapshot: &SimulationSnapshot, world_m: [f64; 2]) {
         // Runtime keeps metadata/parameters in stable Arcs for a session;
         // a new session or parameter update must not connect two preview trails.
         let model_changed = self
             .last_model
             .as_ref()
-            .is_some_and(|old| !Arc::ptr_eq(old, &scene.snapshot.model_metadata));
+            .is_some_and(|old| !Arc::ptr_eq(old, &snapshot.model_metadata));
         let parameters_changed = self
             .last_parameters
             .as_ref()
-            .is_some_and(|old| !Arc::ptr_eq(old, &scene.snapshot.parameters));
-        let time_went_back = self
-            .last_time_s
-            .is_some_and(|old| scene.snapshot.time_s < old);
+            .is_some_and(|old| !Arc::ptr_eq(old, &snapshot.parameters));
+        let time_went_back = self.last_time_s.is_some_and(|old| snapshot.time_s < old);
         let revision_went_back = self
             .last_revision
-            .is_some_and(|old| scene.snapshot.revision < old);
+            .is_some_and(|old| snapshot.revision < old);
 
-        let same_time_new_revision = self.last_time_s == Some(scene.snapshot.time_s)
-            && self.last_revision != Some(scene.snapshot.revision);
-        if self
-            .generation
-            .is_some_and(|g| g != scene.snapshot.generation)
+        let same_time_new_revision = self.last_time_s == Some(snapshot.time_s)
+            && self.last_revision != Some(snapshot.revision);
+        if self.generation.is_some_and(|g| g != snapshot.generation)
             || model_changed
             || parameters_changed
             || time_went_back
@@ -264,16 +285,183 @@ impl SceneView {
 
         let is_new_revision = self
             .last_revision
-            .is_none_or(|revision| scene.snapshot.revision > revision);
+            .is_none_or(|revision| snapshot.revision > revision);
         if is_new_revision {
-            self.push_trail(scene.bob_world_m);
-            self.last_revision = Some(scene.snapshot.revision);
+            self.push_trail(world_m);
+            self.last_revision = Some(snapshot.revision);
         }
 
-        self.last_time_s = Some(scene.snapshot.time_s);
-        self.generation = Some(scene.snapshot.generation);
-        self.last_parameters = Some(Arc::clone(&scene.snapshot.parameters));
-        self.last_model = Some(Arc::clone(&scene.snapshot.model_metadata));
+        self.last_time_s = Some(snapshot.time_s);
+        self.generation = Some(snapshot.generation);
+        self.last_parameters = Some(Arc::clone(&snapshot.parameters));
+        self.last_model = Some(Arc::clone(&snapshot.model_metadata));
+    }
+
+    fn oscillator_ui(&mut self, ui: &mut Ui, snapshot: Option<&SimulationSnapshot>) {
+        let position = snapshot.and_then(oscillator_position);
+        let mut fit = false;
+        ui.horizontal_wrapped(|ui| {
+            fit = ui
+                .add_enabled(position.is_some(), egui::Button::new("Fit view"))
+                .on_hover_text("Fit the equilibrium and received positions; changes framing only")
+                .clicked();
+            ui.weak("+x → · displacement from equilibrium (m)");
+            ui.weak("Schematic · drag to pan · scroll to zoom");
+        });
+        let available = ui.available_size();
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(finite_or(available.x, 480.0), finite_or(available.y, 360.0)),
+            Sense::drag(),
+        );
+        if let (Some(snapshot), Some(position)) = (snapshot, position) {
+            self.update_position_trail(snapshot, position);
+        } else {
+            self.clear_trail();
+        }
+        if fit {
+            self.fitted = true;
+        }
+        if self.fitted && position.is_some() {
+            let extent = self
+                .trail
+                .iter()
+                .flat_map(|point| point.iter())
+                .fold(0.5_f64, |extent, value| extent.max(value.abs()));
+            let shortest = f64::from(rect.width().min(rect.height()));
+            let scale = ((0.35 * shortest).min(0.5 * shortest - FIT_GLYPH_MARGIN_POINTS) / extent)
+                .min(MAX_POINTS_PER_METER);
+            if scale.is_finite() && scale > 0.0 {
+                self.points_per_meter = scale;
+                self.pan = Vec2::ZERO;
+            }
+        }
+        self.handle_interaction(ui, rect, &response);
+        let visuals = ui.visuals();
+        let palette = Palette {
+            canvas: visuals.extreme_bg_color,
+            grid: visuals.widgets.noninteractive.bg_stroke.color,
+            text: visuals.text_color(),
+            muted: visuals.weak_text_color(),
+            accent: visuals.selection.stroke.color,
+            error: visuals.error_fg_color,
+        };
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 0.0, palette.canvas);
+        self.paint_grid(&painter, rect, palette);
+        self.paint_trail(&painter, rect, palette);
+        if let (Some(snapshot), Some(position)) = (snapshot, position) {
+            self.paint_oscillator(&painter, rect, position, palette);
+            painter.text(
+                pos2(rect.left() + 12.0, rect.top() + 10.0),
+                Align2::LEFT_TOP,
+                format!(
+                    "SIMULATED · {:?} · t = {:.4} s\nx = {} m · schematic rail / spring / mass",
+                    snapshot.run_state,
+                    snapshot.time_s,
+                    format_world_value(position[0])
+                ),
+                FontId::monospace(11.0),
+                palette.text,
+            );
+            if let Some(status) = snapshot.status.as_deref() {
+                painter.text(
+                    pos2(rect.left() + 12.0, rect.top() + 48.0),
+                    Align2::LEFT_TOP,
+                    status,
+                    FontId::monospace(11.0),
+                    palette.error,
+                );
+            }
+            if self.trail.len() > 1 {
+                painter.text(
+                    pos2(rect.right() - 10.0, rect.bottom() - 45.0),
+                    Align2::RIGHT_BOTTOM,
+                    "Trail: coalesced preview",
+                    FontId::monospace(11.0),
+                    palette.text,
+                );
+            }
+        } else {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Oscillator position unavailable or invalid",
+                FontId::monospace(13.0),
+                palette.text,
+            );
+        }
+        painter.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, palette.grid),
+            StrokeKind::Inside,
+        );
+    }
+
+    fn paint_oscillator(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        position: [f64; 2],
+        palette: Palette,
+    ) {
+        let Some(mass) = world_to_screen(rect, self.pan, self.points_per_meter, position) else {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Mass outside renderer range · Fit view",
+                FontId::monospace(11.0),
+                palette.muted,
+            );
+            return;
+        };
+        let support = pos2(rect.left() + 18.0, mass.y);
+        painter.line_segment(
+            [
+                pos2(rect.left(), mass.y + 14.0),
+                pos2(rect.right(), mass.y + 14.0),
+            ],
+            Stroke::new(2.0, palette.muted),
+        );
+        painter.line_segment(
+            [support - vec2(0.0, 22.0), support + vec2(0.0, 22.0)],
+            Stroke::new(3.0, palette.text),
+        );
+        // A fixed coil count interpolates only decorative screen geometry.
+        // Negative x and support crossings remain valid; no physical stops exist.
+        let end = mass - vec2(12.0, 0.0);
+        let mut previous = support;
+        for index in 1..=20 {
+            let fraction = index as f32 / 20.0;
+            let offset = if index == 20 {
+                0.0
+            } else if index % 2 == 0 {
+                -6.0
+            } else {
+                6.0
+            };
+            let point = pos2(support.x + (end.x - support.x) * fraction, mass.y + offset);
+            painter.line_segment([previous, point], Stroke::new(1.5, palette.text));
+            previous = point;
+        }
+        painter.rect_filled(
+            Rect::from_center_size(mass, vec2(24.0, 24.0)),
+            2.0,
+            palette.accent,
+        );
+        if let Some(origin) = world_to_screen(rect, self.pan, self.points_per_meter, [0.0, 0.0]) {
+            painter.line_segment(
+                [origin - vec2(0.0, 20.0), origin + vec2(0.0, 20.0)],
+                Stroke::new(2.0, palette.accent),
+            );
+            painter.text(
+                origin + vec2(4.0, 25.0),
+                Align2::LEFT_TOP,
+                "Equilibrium · x = 0 m",
+                FontId::monospace(11.0),
+                palette.muted,
+            );
+        }
     }
 
     fn push_trail(&mut self, point: [f64; 2]) {
@@ -534,6 +722,39 @@ impl SceneView {
             );
         }
     }
+}
+
+fn oscillator_position(snapshot: &SimulationSnapshot) -> Option<[f64; 2]> {
+    if snapshot.model_metadata.id != physica_classical::OscillatorModel::ID
+        || snapshot.model_metadata.version != 1
+        || snapshot.metadata.model_id != snapshot.model_metadata.id
+        || snapshot.metadata.model_version != snapshot.model_metadata.version
+        || snapshot.metadata.provenance != DataProvenance::Simulated
+        || !snapshot.time_s.is_finite()
+    {
+        return None;
+    }
+    let sample = snapshot.latest_sample.as_ref()?;
+    if !sample.time_s.is_finite()
+        || sample.time_s != snapshot.time_s
+        || sample.provenance != DataProvenance::Simulated
+    {
+        return None;
+    }
+    let mut position = [0.0; 2];
+    for (index, id) in ["position_x", "position_y"].into_iter().enumerate() {
+        let mut matches = sample.values.iter().filter(|value| value.id == id);
+        let value = matches.next()?;
+        if matches.next().is_some()
+            || value.dimension != Dimension::LENGTH
+            || value.unit != "m"
+            || !value.value_si.is_finite()
+        {
+            return None;
+        }
+        position[index] = value.value_si;
+    }
+    Some(position)
 }
 
 #[derive(Clone, Copy)]
@@ -1172,5 +1393,251 @@ mod tests {
             })
             .drop_without_applying_deltas();
         assert!(scene.trail.is_empty());
+    }
+
+    fn oscillator_snapshot(x: f64, velocity: f64) -> SimulationSnapshot {
+        let model =
+            physica_classical::OscillatorModel::new(physica_classical::OscillatorParameters {
+                initial_position_m: x,
+                initial_velocity_m_s: velocity,
+                ..Default::default()
+            })
+            .expect("oscillator model");
+        SimulationSession::new(Box::new(model), 0.005, None)
+            .expect("oscillator session")
+            .snapshot()
+    }
+
+    fn oscillator_frame(
+        ctx: &Context,
+        scene: &mut SceneView,
+        snapshot: &SimulationSnapshot,
+        size: Vec2,
+        events: Vec<Event>,
+    ) -> (Rect, Option<Pos2>, Option<Pos2>) {
+        let output = ctx.run_ui(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            },
+            |ui| scene.ui(ui, Some(snapshot)),
+        );
+        let mut canvas = None;
+        let mut mass = None;
+        let mut fit = None;
+        let mut coil_segments = 0;
+        for clipped in &output.shapes {
+            match &clipped.shape {
+                Shape::Rect(shape) => {
+                    assert!(shape.rect.is_finite());
+                    canvas = Some(shape.rect);
+                    if shape.rect.size() == vec2(24.0, 24.0) {
+                        mass = Some(shape.rect.center());
+                    }
+                }
+                Shape::LineSegment { points, stroke } => {
+                    assert!(
+                        points
+                            .iter()
+                            .all(|point| point.x.is_finite() && point.y.is_finite())
+                    );
+                    if stroke.width == 1.5 {
+                        coil_segments += 1;
+                    }
+                }
+                Shape::Text(text) => {
+                    assert!(text.pos.x.is_finite() && text.pos.y.is_finite());
+                    if text.galley.text() == "Fit view" {
+                        fit = Some(text.pos + text.galley.size() * 0.5);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if mass.is_some() {
+            assert!(coil_segments >= 20, "schematic coil segments");
+        }
+        output.drop_without_applying_deltas();
+        (canvas.expect("canvas"), mass, fit)
+    }
+
+    #[test]
+    fn oscillator_geometry_reads_only_finite_typed_position_observations() {
+        let original = oscillator_snapshot(0.25, 0.0);
+        assert_eq!(super::oscillator_position(&original), Some([0.25, 0.0]));
+        let changed_velocity = oscillator_snapshot(0.25, 3.0);
+        assert_eq!(
+            super::oscillator_position(&changed_velocity),
+            Some([0.25, 0.0])
+        );
+
+        // Distinct observation values prove this path does not infer coordinates
+        // from parameters or state-vector entries, even when state is unusable.
+        let mut observed = original.clone();
+        observed.state = Arc::from([f64::NAN]);
+        let sample = Arc::make_mut(observed.latest_sample.as_mut().expect("sample"));
+        sample
+            .values
+            .iter_mut()
+            .find(|value| value.id == "position_x")
+            .expect("x")
+            .value_si = -0.375;
+        sample.values.reverse();
+        assert_eq!(super::oscillator_position(&observed), Some([-0.375, 0.0]));
+
+        for id in ["position_x", "position_y"] {
+            for invalidity in [
+                "missing",
+                "duplicate",
+                "nan",
+                "infinite",
+                "dimension",
+                "unit",
+            ] {
+                let mut invalid = original.clone();
+                let values =
+                    &mut Arc::make_mut(invalid.latest_sample.as_mut().expect("sample")).values;
+                let index = values
+                    .iter()
+                    .position(|value| value.id == id)
+                    .expect("position");
+                match invalidity {
+                    "missing" => {
+                        values.remove(index);
+                    }
+                    "duplicate" => values.push(values[index].clone()),
+                    "nan" => values[index].value_si = f64::NAN,
+                    "infinite" => values[index].value_si = f64::INFINITY,
+                    "dimension" => values[index].dimension = physica_core::Dimension::TIME,
+                    "unit" => values[index].unit = "cm".into(),
+                    _ => unreachable!(),
+                }
+                assert!(
+                    super::oscillator_position(&invalid).is_none(),
+                    "{id} {invalidity}"
+                );
+                let mut scene = SceneView::default();
+                let (_, mass, _) = oscillator_frame(
+                    &Context::default(),
+                    &mut scene,
+                    &invalid,
+                    vec2(320.0, 480.0),
+                    vec![],
+                );
+                assert!(mass.is_none(), "invalid data must show unavailable state");
+                assert!(scene.trail.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn oscillator_schematic_renders_signed_positions_and_manual_pan_zoom_fit_without_mutation() {
+        for size in [vec2(320.0, 480.0), vec2(1200.0, 720.0)] {
+            let ctx = Context::default();
+            let mut scene = SceneView::default();
+            for x in [0.25, -0.25] {
+                let snapshot = oscillator_snapshot(x, 0.0);
+                let original = snapshot.clone();
+                let (rect, mass, _) = oscillator_frame(&ctx, &mut scene, &snapshot, size, vec![]);
+                let mass = mass.expect("mass glyph");
+                let expected = world_to_screen(rect, scene.pan, scene.points_per_meter, [x, 0.0])
+                    .expect("position");
+                assert!((mass - expected).length() < 0.001);
+                assert_eq!(mass.x > rect.center().x, x > 0.0);
+                assert!(rect.contains_rect(Rect::from_center_size(mass, vec2(24.0, 24.0))));
+                assert_eq!(snapshot.state, original.state);
+                assert_eq!(snapshot.parameters, original.parameters);
+                assert_eq!(snapshot.latest_sample, original.latest_sample);
+            }
+            let snapshot = oscillator_snapshot(-0.25, 1.0);
+            let (rect, _, _) = oscillator_frame(&ctx, &mut scene, &snapshot, size, vec![]);
+            let start = rect.center();
+            let end = start + vec2(26.0, 18.0);
+            for events in [
+                vec![Event::PointerMoved(start), pointer_button(start, true)],
+                vec![Event::PointerMoved(end)],
+                vec![pointer_button(end, false)],
+            ] {
+                oscillator_frame(&ctx, &mut scene, &snapshot, size, events);
+            }
+            assert!(!scene.fitted);
+            assert!((scene.pan - vec2(26.0, 18.0)).length() < 0.001);
+            let pointer = world_to_screen(rect, scene.pan, scene.points_per_meter, [-0.1, 0.0])
+                .expect("pointer");
+            scene.zoom_at(rect, pointer, 80.0);
+            let after = world_to_screen(rect, scene.pan, scene.points_per_meter, [-0.1, 0.0])
+                .expect("zoom anchor");
+            assert!((after - pointer).length() < 0.001);
+            let (_, _, fit) = oscillator_frame(&ctx, &mut scene, &snapshot, size, vec![]);
+            let button = fit.expect("Fit view");
+            for pressed in [true, false] {
+                oscillator_frame(
+                    &ctx,
+                    &mut scene,
+                    &snapshot,
+                    size,
+                    vec![Event::PointerMoved(button), pointer_button(button, pressed)],
+                );
+            }
+            assert!(scene.fitted);
+            assert_eq!(scene.pan, Vec2::ZERO);
+        }
+    }
+
+    #[test]
+    fn oscillator_trail_resets_on_model_session_and_generation_changes_including_equal_generation()
+    {
+        let mut scene = SceneView::default();
+        let pendulum = snapshot();
+        scene.update_trail(ValidatedSnapshot::from_snapshot(&pendulum).expect("pendulum"));
+        let mut oscillator = oscillator_snapshot(0.25, 0.0);
+        assert_eq!(oscillator.generation, pendulum.generation);
+        scene.update_position_trail(
+            &oscillator,
+            super::oscillator_position(&oscillator).expect("position"),
+        );
+        assert_eq!(
+            scene.trail.iter().copied().collect::<Vec<_>>(),
+            vec![[0.25, 0.0]]
+        );
+        oscillator.revision += 1;
+        oscillator.time_s = 0.005;
+        scene.update_position_trail(&oscillator, [0.2, 0.0]);
+        assert_eq!(scene.trail.len(), 2);
+        let replacement = oscillator_snapshot(-0.5, 0.0);
+        scene.update_position_trail(&replacement, [-0.5, 0.0]);
+        assert_eq!(
+            scene.trail.iter().copied().collect::<Vec<_>>(),
+            vec![[-0.5, 0.0]]
+        );
+        let mut reset = replacement.clone();
+        reset.revision += 5;
+        reset.generation += 1;
+        reset.time_s = 0.02;
+        scene.update_position_trail(&reset, [-0.4, 0.0]);
+        assert_eq!(
+            scene.trail.iter().copied().collect::<Vec<_>>(),
+            vec![[-0.4, 0.0]]
+        );
+    }
+
+    #[test]
+    fn oscillator_fit_handles_large_finite_observed_displacement_without_nonfinite_geometry() {
+        let ctx = Context::default();
+        let mut scene = SceneView::default();
+        for x in [1.0e100, f64::MAX] {
+            let mut snapshot = oscillator_snapshot(0.0, 0.0);
+            Arc::make_mut(snapshot.latest_sample.as_mut().expect("sample"))
+                .values
+                .iter_mut()
+                .find(|value| value.id == "position_x")
+                .expect("x")
+                .value_si = x;
+            let (rect, mass, _) =
+                oscillator_frame(&ctx, &mut scene, &snapshot, vec2(320.0, 480.0), vec![]);
+            assert!(scene.points_per_meter.is_finite() && scene.points_per_meter > 0.0);
+            assert!(rect.contains(mass.expect("finite fitted mass")));
+        }
     }
 }

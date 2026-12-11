@@ -1,12 +1,17 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use eframe::egui;
-use physica_classical::{PendulumModel, PendulumParameters};
-use physica_core::{DataProvenance, ParameterSet};
-use physica_project::{PhysicaProject, load, save_atomic, save_observations_csv};
+use physica_core::{DataProvenance, ModelMetadata, ParameterSet};
+use physica_project::{PhysicaProject, load_supported, save_atomic, save_observations_csv};
 use physica_runtime::{RunState, RuntimeCommand, RuntimeEvent, SimulationSnapshot, spawn_runtime};
 
-use crate::{education_panel, plot_panel::PlotPanel, scene_view::SceneView, theme};
+use crate::{
+    catalog::{self, Experiment},
+    education_panel,
+    plot_panel::PlotPanel,
+    scene_view::SceneView,
+    theme,
+};
 
 struct PendingConfiguration {
     request_id: u64,
@@ -67,10 +72,9 @@ pub struct PhysicaApp {
     snapshot: Option<SimulationSnapshot>,
     scene: SceneView,
     plot: PlotPanel,
-    length_m: f64,
-    mass_kg: f64,
-    gravity_m_s2: f64,
-    initial_angle_rad: f64,
+    model_metadata: Option<Arc<ModelMetadata>>,
+    draft: BTreeMap<String, f64>,
+    template: Option<Experiment>,
     dt_s: f64,
     max_steps: Option<u64>,
     parameter_dirty: bool,
@@ -92,27 +96,19 @@ impl PhysicaApp {
 
     fn with_context(ctx: &egui::Context) -> Self {
         theme::apply(ctx);
-        let parameters = PendulumParameters::default();
-        let result = PendulumModel::new(parameters)
-            .and_then(|model| spawn_runtime(Box::new(model), 0.01, Some(20_000)));
-        let (runtime, status, status_is_error) = match result {
-            Ok(runtime) => (Some(runtime), "Ready · simulated data".into(), false),
-            Err(error) => (None, format!("Cannot start simulation: {error}"), true),
-        };
-        Self {
-            runtime,
+        let mut app = Self {
+            runtime: None,
             snapshot: None,
             scene: SceneView::default(),
             plot: PlotPanel::default(),
-            length_m: parameters.length_m,
-            mass_kg: parameters.bob_mass_kg,
-            gravity_m_s2: parameters.gravitational_acceleration_m_s2,
-            initial_angle_rad: parameters.initial_angle_rad,
+            model_metadata: None,
+            draft: BTreeMap::new(),
+            template: None,
             dt_s: 0.01,
             max_steps: Some(20_000),
             parameter_dirty: false,
-            status,
-            status_is_error,
+            status: String::new(),
+            status_is_error: false,
             project_path: None,
             project_id: "pendulum-workbench".into(),
             project_title: "Nonlinear simple pendulum".into(),
@@ -120,7 +116,9 @@ impl PhysicaApp {
             pending_configuration: None,
             file_operation: None,
             show_notes: false,
-        }
+        };
+        app.select_experiment(Experiment::Pendulum);
+        app
     }
 
     fn command(&mut self, command: RuntimeCommand) -> Option<u64> {
@@ -166,18 +164,7 @@ impl PhysicaApp {
         }
         if let Some(snapshot) = latest_snapshot {
             if !self.parameter_dirty && self.pending_configuration.is_none() {
-                if let Some(value) = snapshot.parameters.get("length") {
-                    self.length_m = value;
-                }
-                if let Some(value) = snapshot.parameters.get("bob_mass") {
-                    self.mass_kg = value;
-                }
-                if let Some(value) = snapshot.parameters.get("gravity") {
-                    self.gravity_m_s2 = value;
-                }
-                if let Some(value) = snapshot.parameters.get("initial_angle") {
-                    self.initial_angle_rad = value;
-                }
+                self.draft = draft_values(&snapshot.parameters);
                 self.dt_s = snapshot.metadata.dt_s;
                 self.max_steps = snapshot.max_steps;
             }
@@ -282,15 +269,9 @@ impl PhysicaApp {
     }
 
     fn current_parameters(&self) -> Option<ParameterSet> {
-        let snapshot = self.snapshot.as_ref()?;
         ParameterSet::from_metadata(
-            &snapshot.model_metadata,
-            [
-                ("length".into(), self.length_m),
-                ("bob_mass".into(), self.mass_kg),
-                ("gravity".into(), self.gravity_m_s2),
-                ("initial_angle".into(), self.initial_angle_rad),
-            ],
+            self.model_metadata.as_deref()?,
+            self.draft.iter().map(|(id, value)| (id.clone(), *value)),
         )
         .ok()
     }
@@ -322,7 +303,7 @@ impl PhysicaApp {
     }
 
     fn project(&self) -> Option<PhysicaProject> {
-        let snapshot = self.snapshot.as_ref()?;
+        let metadata = self.model_metadata.as_ref()?;
         let parameters = self.current_parameters()?;
         Some(PhysicaProject {
             format: "physica".into(),
@@ -330,8 +311,8 @@ impl PhysicaApp {
             project_id: self.project_id.clone(),
             title: self.project_title.clone(),
             description: self.project_description.clone(),
-            model_id: snapshot.model_metadata.id.clone(),
-            model_version: snapshot.model_metadata.version,
+            model_id: metadata.id.clone(),
+            model_version: metadata.version,
             parameters,
             dt_s: self.dt_s,
             max_steps: self.max_steps,
@@ -343,11 +324,7 @@ impl PhysicaApp {
         if !self.require_idle() {
             return;
         }
-        let Some(model_metadata) = self
-            .snapshot
-            .as_ref()
-            .map(|snapshot| Arc::clone(&snapshot.model_metadata))
-        else {
+        let Some(model_metadata) = self.model_metadata.as_ref().map(Arc::clone) else {
             self.set_error(
                 "Model metadata is not ready; wait for the simulation and retry SAVE.".into(),
             );
@@ -360,11 +337,16 @@ impl PhysicaApp {
             return;
         };
         let path = self.project_path.clone();
+        let filename = if self.is_oscillator() {
+            "oscillator.physica"
+        } else {
+            "pendulum.physica"
+        };
         self.start_file_worker(FileAction::Save, "Saving project…", move || {
             let Some(path) = path.or_else(|| {
                 rfd::FileDialog::new()
                     .add_filter("Physica project", &["physica"])
-                    .set_file_name("pendulum.physica")
+                    .set_file_name(filename)
                     .save_file()
             }) else {
                 return Ok(FileCompletion::Cancelled);
@@ -378,16 +360,6 @@ impl PhysicaApp {
         if !self.require_idle() {
             return;
         }
-        let Some(model_metadata) = self
-            .snapshot
-            .as_ref()
-            .map(|snapshot| Arc::clone(&snapshot.model_metadata))
-        else {
-            self.set_error(
-                "Model metadata is not ready; wait for the simulation and retry OPEN.".into(),
-            );
-            return;
-        };
         self.start_file_worker(FileAction::Open, "Choose a project to open…", move || {
             let Some(path) = rfd::FileDialog::new()
                 .add_filter("Physica project", &["physica"])
@@ -395,33 +367,96 @@ impl PhysicaApp {
             else {
                 return Ok(FileCompletion::Cancelled);
             };
-            let project = load(&path, &model_metadata).map_err(|error| error.to_string())?;
+            let models = catalog::supported_metadata().map_err(|error| error.to_string())?;
+            let project = load_supported(&path, &models).map_err(|error| error.to_string())?;
             Ok(FileCompletion::Opened(path, project))
         });
     }
 
     fn accept_opened_project(&mut self, path: PathBuf, project: PhysicaProject) {
-        // The file worker validated this model's required parameters before enqueue.
-        if let Some(value) = project.parameters.get("length") {
-            self.length_m = value;
-        }
-        if let Some(value) = project.parameters.get("bob_mass") {
-            self.mass_kg = value;
-        }
-        if let Some(value) = project.parameters.get("gravity") {
-            self.gravity_m_s2 = value;
-        }
-        if let Some(value) = project.parameters.get("initial_angle") {
-            self.initial_angle_rad = value;
-        }
+        self.accept_project(project);
+        self.template = None;
+        self.project_path = Some(path.clone());
+        self.set_status(format!("Opened {} · simulated data", path.display()));
+    }
+
+    fn accept_project(&mut self, project: PhysicaProject) {
+        self.draft = draft_values(&project.parameters);
         self.dt_s = project.dt_s;
         self.max_steps = project.max_steps;
         self.project_id = project.project_id;
         self.project_title = project.title;
         self.project_description = project.description;
         self.parameter_dirty = false;
-        self.project_path = Some(path.clone());
-        self.set_status(format!("Opened {} · simulated data", path.display()));
+    }
+
+    fn is_oscillator(&self) -> bool {
+        self.model_metadata
+            .as_ref()
+            .is_some_and(|model| model.id == physica_classical::OscillatorModel::ID)
+    }
+
+    // spawn_runtime constructs/validates the session and initial observations
+    // synchronously. Nothing authored changes unless that candidate succeeds.
+    fn replace_runtime(&mut self, project: &PhysicaProject) -> physica_core::Result<()> {
+        let model = catalog::model_for(&project.model_id, project.model_version)?;
+        project.validate(model.metadata())?;
+        let model = model.with_parameters(project.parameters.clone())?;
+        let metadata = Arc::new(model.metadata().clone());
+        let candidate = spawn_runtime(model, project.dt_s, project.max_steps)?;
+        self.runtime = Some(candidate);
+        self.snapshot = None;
+        self.model_metadata = Some(metadata);
+        self.scene = SceneView::for_model(&project.model_id);
+        self.plot.clear_session(&project.model_id);
+        Ok(())
+    }
+
+    fn select_experiment(&mut self, experiment: Experiment) {
+        if !self.require_idle() {
+            return;
+        }
+        let result = experiment.project().and_then(|project| {
+            self.replace_runtime(&project)?;
+            Ok(project)
+        });
+        match result {
+            Ok(project) => {
+                self.accept_project(project);
+                self.template = Some(experiment);
+                self.project_path = None;
+                self.set_status("Fresh paused experiment · simulated data");
+            }
+            Err(error) => self.set_error(format!(
+                "Cannot create experiment: {error}. Choose a template and retry."
+            )),
+        }
+    }
+
+    fn apply_opened_project(&mut self, path: PathBuf, project: PhysicaProject) {
+        let same_model = self.model_metadata.as_ref().is_some_and(|metadata| {
+            metadata.id == project.model_id && metadata.version == project.model_version
+        });
+        if same_model {
+            let queued = self.command(RuntimeCommand::SetConfiguration {
+                parameters: project.parameters.clone(),
+                dt_s: project.dt_s,
+                max_steps: project.max_steps,
+            });
+            if let Some(request_id) = queued {
+                self.set_status(format!("Applying {} to the simulation…", path.display()));
+                self.pending_configuration = Some(PendingConfiguration {
+                    request_id,
+                    submitted: project,
+                    opened_path: Some(path),
+                });
+            }
+        } else {
+            match self.replace_runtime(&project) {
+                Ok(()) => self.accept_opened_project(path, project),
+                Err(error) => self.file_error(FileAction::Open, error.to_string()),
+            }
+        }
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -434,7 +469,7 @@ impl PhysicaApp {
             ui.separator();
             if ui.available_width() > 400.0 {
                 ui.label(
-                    egui::RichText::new("NONLINEAR SIMPLE PENDULUM")
+                    egui::RichText::new(&self.project_title)
                         .monospace()
                         .strong(),
                 );
@@ -540,19 +575,7 @@ impl PhysicaApp {
                     self.set_status(format!("Saved {} · simulated data", path.display()));
                 }
                 Ok(Ok(FileCompletion::Opened(path, project))) => {
-                    let queued = self.command(RuntimeCommand::SetConfiguration {
-                        parameters: project.parameters.clone(),
-                        dt_s: project.dt_s,
-                        max_steps: project.max_steps,
-                    });
-                    if let Some(request_id) = queued {
-                        self.set_status(format!("Applying {} to the simulation…", path.display()));
-                        self.pending_configuration = Some(PendingConfiguration {
-                            request_id,
-                            submitted: project,
-                            opened_path: Some(path),
-                        });
-                    }
+                    self.apply_opened_project(path, project);
                 }
                 Ok(Ok(FileCompletion::CsvDestination(path))) => {
                     let (sender, receiver) = crossbeam_channel::bounded(1);
@@ -627,23 +650,49 @@ impl PhysicaApp {
     }
 
     fn inspector(&mut self, ui: &mut egui::Ui) {
+        theme::section_heading(ui, "Experiment library");
+        let mut selected = self.template;
+        ui.add_enabled_ui(!self.operation_pending(), |ui| {
+            egui::ComboBox::from_id_salt("experiment-template")
+                .selected_text(self.template.map_or("Opened project", Experiment::title))
+                .show_ui(ui, |ui| {
+                    for experiment in Experiment::ALL {
+                        ui.selectable_value(&mut selected, Some(experiment), experiment.title());
+                    }
+                });
+            if ui
+                .add_enabled(selected.is_some(), egui::Button::new("NEW FROM TEMPLATE"))
+                .clicked()
+                && let Some(experiment) = selected
+            {
+                self.select_experiment(experiment);
+            }
+        });
+        if selected != self.template
+            && let Some(experiment) = selected
+        {
+            self.select_experiment(experiment);
+        }
         theme::section_heading(ui, "Parameters · SI canonical");
-        ui.label("Ideal point mass / massless rod");
+        if let Some(metadata) = self.model_metadata.as_ref() {
+            ui.label(&metadata.title);
+        }
         ui.add_space(4.0);
         ui.add_enabled_ui(!self.operation_pending(), |ui| {
-            self.parameter_dirty |=
-                parameter_control(ui, "Length", "m", &mut self.length_m, 0.001..=100.0);
-            self.parameter_dirty |=
-                parameter_control(ui, "Bob mass", "kg", &mut self.mass_kg, 0.001..=1_000.0);
-            self.parameter_dirty |=
-                parameter_control(ui, "Gravity", "m/s²", &mut self.gravity_m_s2, 0.001..=100.0);
-            self.parameter_dirty |= parameter_control(
-                ui,
-                "Initial angle",
-                "rad",
-                &mut self.initial_angle_rad,
-                -3.13..=3.13,
-            );
+            if let Some(metadata) = self.model_metadata.as_ref() {
+                for spec in &metadata.parameters {
+                    if let Some(value) = self.draft.get_mut(&spec.id) {
+                        self.parameter_dirty |= parameter_control(
+                            ui,
+                            &spec.label,
+                            &spec.unit,
+                            value,
+                            spec.min_si.unwrap_or(-f64::MAX)..=spec.max_si.unwrap_or(f64::MAX),
+                            &spec.description,
+                        );
+                    }
+                }
+            }
             theme::section_heading(ui, "Numerical method");
             ui.horizontal(|ui| {
                 ui.label("Fixed step");
@@ -726,9 +775,10 @@ fn parameter_control(
     unit: &str,
     value: &mut f64,
     range: std::ops::RangeInclusive<f64>,
+    description: &str,
 ) -> bool {
     ui.horizontal(|ui| {
-        ui.label(label);
+        ui.label(label).on_hover_text(description);
         let changed = ui
             .add(
                 egui::DragValue::new(value)
@@ -741,6 +791,13 @@ fn parameter_control(
         changed
     })
     .inner
+}
+
+fn draft_values(parameters: &ParameterSet) -> BTreeMap<String, f64> {
+    parameters
+        .iter()
+        .map(|(id, value)| (id.to_owned(), value.value_si))
+        .collect()
 }
 
 fn consume_exact_key(
@@ -813,14 +870,16 @@ impl PhysicaApp {
                 .resizable(true)
                 .default_size(285.0)
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical().show(ui, education_panel::show);
+                    egui::ScrollArea::vertical()
+                        .show(ui, |ui| education_panel::show(ui, self.is_oscillator()));
                 });
         }
         if self.show_notes {
+            let oscillator = self.is_oscillator();
             egui::Window::new("Model notes")
                 .open(&mut self.show_notes)
                 .default_width(320.0)
-                .show(ui.ctx(), education_panel::show);
+                .show(ui.ctx(), |ui| education_panel::show(ui, oscillator));
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(theme::BG).inner_margin(8.0))
@@ -850,6 +909,34 @@ mod tests {
                 .expect("initial snapshot"),
         );
         (ctx, app)
+    }
+
+    fn receive_initial(app: &mut PhysicaApp) {
+        app.snapshot = Some(
+            app.runtime
+                .as_ref()
+                .expect("runtime")
+                .snapshots()
+                .recv_timeout(Duration::from_secs(2))
+                .expect("new session snapshot"),
+        );
+    }
+
+    fn recording(app: &PhysicaApp) -> physica_runtime::RecordedRun {
+        let (sender, receiver) = crossbeam_channel::bounded(1);
+        app.runtime
+            .as_ref()
+            .expect("worker")
+            .try_command(RuntimeCommand::ReadObservations(sender))
+            .expect("read queued");
+        let run = receiver
+            .recv_timeout(Duration::from_secs(2))
+            .expect("full recording");
+        assert!(matches!(
+            receive_ack(app),
+            RuntimeEvent::CommandFinished { result: Ok(()), .. }
+        ));
+        run
     }
 
     fn receive_ack(app: &PhysicaApp) -> RuntimeEvent {
@@ -892,9 +979,9 @@ mod tests {
     }
 
     fn load_without_dialog(app: &mut PhysicaApp, path: PathBuf) {
-        let metadata = Arc::clone(&app.snapshot.as_ref().expect("snapshot").model_metadata);
         app.start_file_worker(FileAction::Open, "Loading test project…", move || {
-            let project = load(&path, &metadata).map_err(|error| error.to_string())?;
+            let models = catalog::supported_metadata().map_err(|error| error.to_string())?;
+            let project = load_supported(&path, &models).map_err(|error| error.to_string())?;
             Ok(FileCompletion::Opened(path, project))
         });
         finish_file_worker(app);
@@ -944,7 +1031,7 @@ mod tests {
             assert!(!output.shapes.is_empty());
             output.textures_delta.clear();
         }
-        app.length_m = 2.0;
+        app.draft.insert("length".into(), 2.0);
         app.dt_s = 0.005;
         app.parameter_dirty = true;
         app.apply_parameters();
@@ -976,7 +1063,7 @@ mod tests {
     #[test]
     fn delayed_configuration_ack_preserves_newer_draft_and_blocks_other_operations() {
         let (_, mut app) = ready_app();
-        app.length_m = 2.0;
+        app.draft.insert("length".into(), 2.0);
         app.parameter_dirty = true;
         app.apply_parameters();
         let request_id = app
@@ -992,6 +1079,7 @@ mod tests {
         app.open_project();
         app.save_project();
         app.export_csv();
+        app.select_experiment(Experiment::Driven);
         assert_eq!(
             app.pending_configuration
                 .as_ref()
@@ -1002,7 +1090,7 @@ mod tests {
         assert!(app.file_operation.is_none());
 
         // The inspector is disabled, but future programmatic edits must also be safe.
-        app.length_m = 3.0;
+        app.draft.insert("length".into(), 3.0);
         app.dt_s = 0.003;
         app.max_steps = None;
         app.handle_runtime_event(RuntimeEvent::CommandFinished {
@@ -1014,7 +1102,7 @@ mod tests {
         app.drain_runtime();
         assert!(app.pending_configuration.is_none());
         assert!(app.parameter_dirty);
-        assert_eq!(app.length_m, 3.0);
+        assert_eq!(app.draft.get("length"), Some(&3.0));
         assert_eq!(app.dt_s, 0.003);
         assert_eq!(app.max_steps, None);
         assert!(app.status.contains("newer draft"));
@@ -1028,7 +1116,7 @@ mod tests {
     #[test]
     fn rejected_configuration_keeps_draft_available_for_correction() {
         let (_, mut app) = ready_app();
-        app.length_m = 2.0;
+        app.draft.insert("length".into(), 2.0);
         app.dt_s = -0.01;
         app.parameter_dirty = true;
         app.apply_parameters();
@@ -1041,7 +1129,7 @@ mod tests {
         app.drain_runtime();
         assert!(!app.operation_pending());
         assert!(app.parameter_dirty);
-        assert_eq!(app.length_m, 2.0);
+        assert_eq!(app.draft.get("length"), Some(&2.0));
         assert_eq!(app.dt_s, -0.01);
         assert!(app.status_is_error);
         assert!(app.status.contains("Edit parameters"));
@@ -1081,6 +1169,7 @@ mod tests {
         app.save_project();
         app.export_csv();
         app.apply_parameters();
+        app.select_experiment(Experiment::Driven);
         let (unexpected_sender, unexpected_receiver) = crossbeam_channel::bounded(1);
         app.start_file_worker(FileAction::Open, "Must not start", move || {
             let _ = unexpected_sender.send(());
@@ -1106,7 +1195,7 @@ mod tests {
     fn file_poll_handles_empty_error_cancel_and_disconnection_without_losing_project() {
         let (_, mut app) = ready_app();
         app.project_path = Some(PathBuf::from("original.physica"));
-        app.length_m = 2.5;
+        app.draft.insert("length".into(), 2.5);
         app.parameter_dirty = true;
         let draft = app.project().expect("draft");
         let (sender, receiver) = crossbeam_channel::bounded(1);
@@ -1190,7 +1279,10 @@ mod tests {
             assert!(!app.operation_pending());
             assert!(!app.status_is_error, "{}", app.status);
             assert!(app.status.starts_with("Saved"));
-            assert_eq!(load(&path, &metadata).expect("saved project"), project);
+            assert_eq!(
+                physica_project::load(&path, &metadata).expect("saved project"),
+                project
+            );
         }
     }
 
@@ -1199,7 +1291,7 @@ mod tests {
         let directory = TestDirectory::new();
         let (_, mut app) = ready_app();
         app.project_path = Some(PathBuf::from("original.physica"));
-        app.length_m = 3.0;
+        app.draft.insert("length".into(), 3.0);
         app.parameter_dirty = true;
         let original = app.project().expect("original draft");
         let mut project = original.clone();
@@ -1267,7 +1359,10 @@ mod tests {
         assert!(app.status.starts_with("Saved"));
         assert!(app.parameter_dirty, "saving does not apply a runtime draft");
         let metadata = &app.snapshot.as_ref().expect("snapshot").model_metadata;
-        assert_eq!(load(&path, metadata).expect("retried save"), draft);
+        assert_eq!(
+            physica_project::load(&path, metadata).expect("retried save"),
+            draft
+        );
     }
 
     #[test]
@@ -1370,6 +1465,314 @@ mod tests {
         assert!(!app.operation_pending());
         assert!(app.status_is_error);
         assert!(app.status.contains("not delivered"));
+    }
+
+    #[test]
+    fn every_template_creates_a_paused_real_worker_and_renders_narrow_and_wide() {
+        let (ctx, mut app) = ready_app();
+        for experiment in Experiment::ALL {
+            app.project_path = Some(PathBuf::from("previous.physica"));
+            app.select_experiment(experiment);
+            assert!(!app.status_is_error, "{}", app.status);
+            assert!(app.project_path.is_none());
+            assert_eq!(app.template, Some(experiment));
+            let expected = experiment.project().expect("template");
+            assert_eq!(app.project().expect("authoring draft"), expected);
+            receive_initial(&mut app);
+            let snapshot = app.snapshot.as_ref().expect("snapshot");
+            assert_eq!(snapshot.run_state, RunState::Paused);
+            assert_eq!(snapshot.time_s, 0.0);
+            assert_eq!(snapshot.observation_count, 1);
+            assert_eq!(snapshot.metadata.model_id, expected.model_id);
+            for width in [717.0, 1488.0] {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 926.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| app.show(ui),
+                )
+                .drop_without_applying_deltas();
+                assert_eq!(app.project().expect("render preserves inputs"), expected);
+            }
+            app.command(RuntimeCommand::StepOnce).expect("step");
+            assert!(matches!(
+                receive_ack(&app),
+                RuntimeEvent::CommandFinished { result: Ok(()), .. }
+            ));
+            let run = recording(&app);
+            assert_eq!(run.parameters, expected.parameters);
+            assert_eq!(run.metadata.dt_s, expected.dt_s);
+            assert_eq!(run.samples.len(), 2);
+            assert_eq!(run.samples[1].time_s, expected.dt_s);
+            assert!(
+                run.samples
+                    .iter()
+                    .all(|sample| sample.provenance == DataProvenance::Simulated)
+            );
+        }
+    }
+
+    #[test]
+    fn oscillator_draft_configuration_reaches_worker_and_rejected_apply_preserves_it() {
+        let (_, mut app) = ready_app();
+        app.select_experiment(Experiment::Driven);
+        receive_initial(&mut app);
+        app.draft.insert("initial_position".into(), -0.7);
+        app.draft.insert("initial_velocity".into(), 0.3);
+        app.draft.insert("mass".into(), 2.0);
+        app.max_steps = None;
+        app.dt_s = 0.002;
+        app.parameter_dirty = true;
+        app.apply_parameters();
+        let ack = receive_ack(&app);
+        let run = recording(&app);
+        assert_eq!(run.parameters.get("mass"), Some(2.0));
+        assert_eq!(run.parameters.get("initial_position"), Some(-0.7));
+        assert_eq!(run.parameters.get("initial_velocity"), Some(0.3));
+        assert_eq!(run.metadata.dt_s, 0.002);
+        assert_eq!(run.samples.len(), 1);
+        let first = &run.samples[0];
+        assert_eq!(
+            first
+                .values
+                .iter()
+                .find(|value| value.id == "position_x")
+                .expect("position")
+                .value_si,
+            -0.7
+        );
+        assert_eq!(
+            first
+                .values
+                .iter()
+                .find(|value| value.id == "velocity_x")
+                .expect("velocity")
+                .value_si,
+            0.3
+        );
+        app.handle_runtime_event(ack);
+        assert!(!app.parameter_dirty);
+        app.draft.insert("initial_position".into(), 0.4);
+        app.dt_s = -0.1;
+        app.parameter_dirty = true;
+        app.apply_parameters();
+        app.handle_runtime_event(receive_ack(&app));
+        app.drain_runtime();
+        assert!(app.status_is_error);
+        assert!(app.parameter_dirty);
+        assert_eq!(app.draft.get("initial_position"), Some(&0.4));
+        assert_eq!(app.dt_s, -0.1);
+        assert_eq!(app.max_steps, None);
+        assert_eq!(recording(&app).parameters, run.parameters);
+
+        app.draft.insert("mass".into(), f64::NAN);
+        app.apply_parameters();
+        assert!(!app.operation_pending());
+        app.drain_runtime();
+        assert!(app.draft.get("mass").expect("draft").is_nan());
+    }
+
+    #[test]
+    fn cross_model_open_commits_identity_only_after_candidate_creation_and_retains_limits() {
+        let directory = TestDirectory::new();
+        let (_, mut app) = ready_app();
+        for experiment in [Experiment::Driven, Experiment::Pendulum, Experiment::Damped] {
+            let mut project = experiment.project().expect("project");
+            project.project_id = "external-project".into();
+            project.title = "Imported experiment".into();
+            project.description = "Authored description".into();
+            project.max_steps = None;
+            let metadata = catalog::model_for(&project.model_id, project.model_version)
+                .expect("model")
+                .metadata()
+                .clone();
+            let path = directory.0.join(format!("{}.physica", project.model_id));
+            save_atomic(&path, &project, &metadata).expect("project saved");
+            load_without_dialog(&mut app, path.clone());
+            assert!(
+                app.pending_configuration.is_none(),
+                "cross-model uses a candidate session"
+            );
+            assert!(!app.status_is_error, "{}", app.status);
+            assert_eq!(app.project_path, Some(path));
+            assert_eq!(app.project().expect("opened"), project);
+            assert_eq!(app.template, None);
+            receive_initial(&mut app);
+            let snapshot = app.snapshot.as_ref().expect("snapshot");
+            assert_eq!(snapshot.max_steps, None);
+            assert_eq!(snapshot.run_state, RunState::Paused);
+            assert_eq!(snapshot.parameters.as_ref(), &project.parameters);
+        }
+    }
+
+    #[test]
+    fn rejected_cross_model_documents_and_numerical_candidates_preserve_draft_path_and_worker() {
+        let directory = TestDirectory::new();
+        let (_, mut app) = ready_app();
+        app.select_experiment(Experiment::Harmonic);
+        receive_initial(&mut app);
+        app.project_path = Some(PathBuf::from("original.physica"));
+        app.draft.insert("initial_position".into(), -0.6);
+        app.max_steps = None;
+        app.parameter_dirty = true;
+        let draft = app.project().expect("draft");
+        let original_snapshot = app.snapshot.clone().expect("snapshot");
+        let mut pendulum = Experiment::Pendulum.project().expect("pendulum");
+        let metadata = catalog::model_for(&pendulum.model_id, 1)
+            .expect("model")
+            .metadata()
+            .clone();
+        pendulum
+            .parameters
+            .set_from_metadata(&metadata, "bob_mass", f64::MAX)
+            .expect("valid finite input");
+        pendulum
+            .parameters
+            .set_from_metadata(&metadata, "length", 1000.0)
+            .expect("length");
+        let path = directory.0.join("initial-energy-overflow.physica");
+        save_atomic(&path, &pendulum, &metadata).expect("valid DTO");
+        load_without_dialog(&mut app, path);
+        assert!(app.status_is_error);
+        assert!(!app.operation_pending());
+        assert_eq!(app.project().expect("preserved"), draft);
+        assert_eq!(app.project_path, Some(PathBuf::from("original.physica")));
+        assert!(app.parameter_dirty);
+        assert!(Arc::ptr_eq(
+            &app.snapshot.as_ref().expect("old snapshot").model_metadata,
+            &original_snapshot.model_metadata
+        ));
+
+        let valid = Experiment::Pendulum.project().expect("project");
+        let json = String::from_utf8(physica_project::to_json(&valid, &metadata).expect("JSON"))
+            .expect("UTF-8");
+        for (name, contents) in [
+            (
+                "unsupported",
+                json.replace("classical.simple-pendulum", "classical.unknown"),
+            ),
+            (
+                "version",
+                json.replace("\"model_version\": 1", "\"model_version\": 99"),
+            ),
+            ("units", json.replace("\"unit\": \"m\"", "\"unit\": \"cm\"")),
+            ("malformed", "{ invalid JSON".into()),
+        ] {
+            let path = directory.0.join(format!("{name}.physica"));
+            std::fs::write(&path, contents).expect("invalid fixture");
+            load_without_dialog(&mut app, path);
+            assert!(app.status_is_error, "{name}");
+            assert_eq!(app.project().expect("preserved draft"), draft, "{name}");
+            assert_eq!(app.project_path, Some(PathBuf::from("original.physica")));
+            assert!(app.parameter_dirty);
+        }
+        // The old worker remains usable and has the last applied inputs.
+        app.command(RuntimeCommand::StepOnce)
+            .expect("old worker step");
+        assert!(matches!(
+            receive_ack(&app),
+            RuntimeEvent::CommandFinished { result: Ok(()), .. }
+        ));
+        let run = recording(&app);
+        assert_eq!(run.metadata.model_id, draft.model_id);
+        assert_eq!(run.parameters.get("initial_position"), Some(0.25));
+    }
+
+    fn inspector_frame(
+        ctx: &egui::Context,
+        app: &mut PhysicaApp,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Pos2)> {
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 1100.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.inspector(ui),
+        );
+        let text = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some((
+                    text.galley.text().to_owned(),
+                    text.pos + text.galley.size() * 0.5,
+                )),
+                _ => None,
+            })
+            .collect();
+        output.drop_without_applying_deltas();
+        text
+    }
+
+    fn click_inspector(
+        ctx: &egui::Context,
+        app: &mut PhysicaApp,
+        position: egui::Pos2,
+    ) -> Vec<(String, egui::Pos2)> {
+        inspector_frame(
+            ctx,
+            app,
+            vec![
+                egui::Event::PointerMoved(position),
+                egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        inspector_frame(
+            ctx,
+            app,
+            vec![egui::Event::PointerButton {
+                pos: position,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        )
+    }
+
+    #[test]
+    fn actual_egui_experiment_selector_creates_the_selected_worker_and_metadata_controls() {
+        let (ctx, mut app) = ready_app();
+        let frame = inspector_frame(&ctx, &mut app, vec![]);
+        let combo = frame
+            .iter()
+            .find(|(text, _)| text == Experiment::Pendulum.title())
+            .expect("combo")
+            .1;
+        click_inspector(&ctx, &mut app, combo);
+        let menu = inspector_frame(&ctx, &mut app, vec![]);
+        let driven = menu
+            .iter()
+            .find(|(text, _)| text == Experiment::Driven.title())
+            .expect("driven menu item")
+            .1;
+        click_inspector(&ctx, &mut app, driven);
+        assert_eq!(app.template, Some(Experiment::Driven));
+        assert!(app.is_oscillator());
+        receive_initial(&mut app);
+        let frame = inspector_frame(&ctx, &mut app, vec![]);
+        for spec in &app.model_metadata.as_ref().expect("metadata").parameters {
+            assert!(
+                frame.iter().any(|(text, _)| text == &spec.label),
+                "metadata control {}",
+                spec.id
+            );
+            assert!(app.draft.contains_key(&spec.id));
+        }
+        assert_eq!(recording(&app).parameters.get("drive_amplitude"), Some(0.8));
     }
 
     #[test]

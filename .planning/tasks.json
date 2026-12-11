@@ -354,7 +354,7 @@
       "agent": "07",
       "wave": 3,
       "priority": "P1",
-      "status": "in_progress",
+      "status": "review",
       "depends_on": ["OSC-MODEL-01"],
       "estimated_complexity": "L",
       "owned_paths": ["crates/physica-ui/src/", ".planning/reports/oscillator-ui.md"],

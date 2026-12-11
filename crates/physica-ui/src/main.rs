@@ -1,4 +1,5 @@
 mod app;
+mod catalog;
 mod education_panel;
 mod plot_panel;
 mod scene_view;

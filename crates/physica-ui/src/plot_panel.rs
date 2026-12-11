@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use eframe::egui;
 use egui_plot::{Legend, Line, Plot, Points};
-use physica_core::{DataProvenance, Dimension, ObservationSample, ParameterSet, RunMetadata};
+use physica_core::{
+    DataProvenance, Dimension, ModelMetadata, ObservationSample, ParameterSet, RunMetadata,
+};
 use physica_runtime::SimulationSnapshot;
 
 const MAX_PREVIEW_POINTS: usize = 2_000;
@@ -12,6 +14,9 @@ const MAX_PREVIEW_POINTS: usize = 2_000;
 enum PrimaryVariable {
     Angle,
     AngularVelocity,
+    Position,
+    Velocity,
+    Acceleration,
 }
 
 impl PrimaryVariable {
@@ -19,6 +24,9 @@ impl PrimaryVariable {
         match self {
             Self::Angle => PreviewSeries::Angle,
             Self::AngularVelocity => PreviewSeries::AngularVelocity,
+            Self::Position => PreviewSeries::Position,
+            Self::Velocity => PreviewSeries::Velocity,
+            Self::Acceleration => PreviewSeries::Acceleration,
         }
     }
 }
@@ -28,6 +36,9 @@ enum EnergyVariable {
     Total,
     Kinetic,
     Potential,
+    DrivePower,
+    DissipatedPower,
+    NetPower,
 }
 
 impl EnergyVariable {
@@ -36,6 +47,9 @@ impl EnergyVariable {
             Self::Total => PreviewSeries::TotalEnergy,
             Self::Kinetic => PreviewSeries::KineticEnergy,
             Self::Potential => PreviewSeries::PotentialEnergy,
+            Self::DrivePower => PreviewSeries::DrivePower,
+            Self::DissipatedPower => PreviewSeries::DissipatedPower,
+            Self::NetPower => PreviewSeries::NetPower,
         }
     }
 }
@@ -48,6 +62,12 @@ enum PreviewSeries {
     PotentialEnergy,
     TotalEnergy,
     SmallAngleReference,
+    Position,
+    Velocity,
+    Acceleration,
+    DrivePower,
+    DissipatedPower,
+    NetPower,
 }
 
 impl PreviewSeries {
@@ -60,6 +80,18 @@ impl PreviewSeries {
         Self::SmallAngleReference,
     ];
 
+    const OSCILLATOR: [Self; 9] = [
+        Self::Position,
+        Self::Velocity,
+        Self::Acceleration,
+        Self::KineticEnergy,
+        Self::PotentialEnergy,
+        Self::TotalEnergy,
+        Self::DrivePower,
+        Self::DissipatedPower,
+        Self::NetPower,
+    ];
+
     fn id(self) -> &'static str {
         match self {
             Self::Angle => "angle",
@@ -68,6 +100,12 @@ impl PreviewSeries {
             Self::PotentialEnergy => "potential_energy",
             Self::TotalEnergy => "total_energy",
             Self::SmallAngleReference => "small_angle_reference",
+            Self::Position => "position_x",
+            Self::Velocity => "velocity_x",
+            Self::Acceleration => "acceleration_x",
+            Self::DrivePower => "drive_power",
+            Self::DissipatedPower => "dissipated_power",
+            Self::NetPower => "net_power",
         }
     }
 
@@ -79,6 +117,12 @@ impl PreviewSeries {
             Self::PotentialEnergy => "Potential energy",
             Self::TotalEnergy => "Total energy",
             Self::SmallAngleReference => "Small-angle approximation",
+            Self::Position => "Displacement x",
+            Self::Velocity => "Velocity x",
+            Self::Acceleration => "Acceleration x",
+            Self::DrivePower => "Drive power",
+            Self::DissipatedPower => "Dissipated power",
+            Self::NetPower => "Net power",
         }
     }
 
@@ -87,6 +131,10 @@ impl PreviewSeries {
             Self::Angle | Self::SmallAngleReference => "rad",
             Self::AngularVelocity => "rad/s",
             Self::KineticEnergy | Self::PotentialEnergy | Self::TotalEnergy => "J",
+            Self::Position => "m",
+            Self::Velocity => "m/s",
+            Self::Acceleration => "m/s^2",
+            Self::DrivePower | Self::DissipatedPower | Self::NetPower => "W",
         }
     }
 
@@ -95,6 +143,12 @@ impl PreviewSeries {
             Self::Angle | Self::SmallAngleReference => Dimension::DIMENSIONLESS,
             Self::AngularVelocity => Dimension::inverse_time(),
             Self::KineticEnergy | Self::PotentialEnergy | Self::TotalEnergy => Dimension::energy(),
+            Self::Position => Dimension::LENGTH,
+            Self::Velocity => Dimension::velocity(),
+            Self::Acceleration => Dimension::acceleration(),
+            Self::DrivePower | Self::DissipatedPower | Self::NetPower => {
+                Dimension([2, 1, -3, 0, 0, 0, 0])
+            }
         }
     }
 
@@ -105,6 +159,12 @@ impl PreviewSeries {
             Self::KineticEnergy => "Kinetic energy (J)",
             Self::PotentialEnergy => "Potential energy (J)",
             Self::TotalEnergy => "Total energy (J)",
+            Self::Position => "Displacement x (m)",
+            Self::Velocity => "Velocity x (m/s)",
+            Self::Acceleration => "Acceleration x (m/s^2)",
+            Self::DrivePower => "Drive power (W)",
+            Self::DissipatedPower => "Dissipated power (W)",
+            Self::NetPower => "Net power (W)",
         }
     }
 }
@@ -136,7 +196,7 @@ struct SeriesHistory {
     issue: Option<SeriesIssue>,
 }
 
-/// Bounded, coalesced previews of simulated pendulum observations.
+/// Bounded, coalesced previews of simulated observations.
 ///
 /// Every supported observable has its own history, regardless of selection, so
 /// switching variables displays already-received points without mixing units.
@@ -147,15 +207,19 @@ struct SeriesHistory {
 /// Runtime generation changes clear every history even if reset snapshots coalesce.
 pub struct PlotPanel {
     generation: Option<u64>,
-    histories: [SeriesHistory; 6],
+    histories: [SeriesHistory; 12],
     primary: PrimaryVariable,
+    oscillator_primary: PrimaryVariable,
     energy: EnergyVariable,
+    oscillator_energy: EnergyVariable,
+    oscillator: bool,
     show_small_angle: bool,
     last_revision: Option<u64>,
     last_time_s: Option<f64>,
     last_observation_count: usize,
     parameters: Option<Arc<ParameterSet>>,
     metadata: Option<RunMetadata>,
+    model: Option<Arc<ModelMetadata>>,
     notice: Option<&'static str>,
 }
 
@@ -165,20 +229,24 @@ impl Default for PlotPanel {
             generation: None,
             histories: Default::default(),
             primary: PrimaryVariable::Angle,
+            oscillator_primary: PrimaryVariable::Position,
             energy: EnergyVariable::Total,
+            oscillator_energy: EnergyVariable::Total,
+            oscillator: false,
             show_small_angle: true,
             last_revision: None,
             last_time_s: None,
             last_observation_count: 0,
             parameters: None,
             metadata: None,
+            model: None,
             notice: None,
         }
     }
 }
 
 impl PlotPanel {
-    /// Render selectable simulated previews with separate rad/rad/s and J axes.
+    /// Render selected observations; each axis has one matching dimension/unit.
     pub fn ui(&mut self, ui: &mut egui::Ui, snapshot: Option<&SimulationSnapshot>) {
         let was_empty = self
             .histories
@@ -199,6 +267,14 @@ impl PlotPanel {
         let mut reset_primary = reset_view;
         ui.horizontal_wrapped(|ui| {
             ui.label("Primary:");
+            if self.oscillator {
+                for (variable, label) in [(PrimaryVariable::Position, "Position (m)"),
+                    (PrimaryVariable::Velocity, "Velocity (m/s)"),
+                    (PrimaryVariable::Acceleration, "Acceleration (m/s^2)")] {
+                    reset_primary |= ui.selectable_value(&mut self.oscillator_primary, variable, label).changed();
+                }
+                return;
+            }
             reset_primary |= ui
                 .selectable_value(&mut self.primary, PrimaryVariable::Angle, "Angle (rad)")
                 .changed();
@@ -222,22 +298,35 @@ impl PlotPanel {
         let mut reset_energy = reset_view;
         ui.horizontal_wrapped(|ui| {
             ui.label("Energy (J):");
+            let selection = if self.oscillator {
+                &mut self.oscillator_energy
+            } else {
+                &mut self.energy
+            };
             for (variable, label) in [
                 (EnergyVariable::Total, "Total"),
                 (EnergyVariable::Kinetic, "Kinetic"),
                 (EnergyVariable::Potential, "Potential"),
             ] {
-                reset_energy |= ui
-                    .selectable_value(&mut self.energy, variable, label)
-                    .changed();
+                reset_energy |= ui.selectable_value(selection, variable, label).changed();
+            }
+            if self.oscillator {
+                ui.label("Power (W):");
+                for (variable, label) in [
+                    (EnergyVariable::DrivePower, "Drive"),
+                    (EnergyVariable::DissipatedPower, "Dissipated"),
+                    (EnergyVariable::NetPower, "Net"),
+                ] {
+                    reset_energy |= ui.selectable_value(selection, variable, label).changed();
+                }
             }
         });
 
         if let Some(notice) = self.notice {
             ui.colored_label(crate::theme::WARNING, notice);
         }
-        self.show_issue(ui, self.primary.series());
-        self.show_issue(ui, self.energy.series());
+        self.show_issue(ui, self.primary_series());
+        self.show_issue(ui, self.energy_series());
         if self.overlay_points().is_some() {
             self.show_issue(ui, PreviewSeries::SmallAngleReference);
         }
@@ -257,7 +346,7 @@ impl PlotPanel {
         show_series(
             ui,
             "physica-primary-preview",
-            self.primary.series(),
+            self.primary_series(),
             self.primary_points(),
             self.overlay_points(),
             height,
@@ -266,7 +355,7 @@ impl PlotPanel {
         show_series(
             ui,
             "physica-energy-preview",
-            self.energy.series(),
+            self.energy_series(),
             self.energy_points(),
             None,
             height,
@@ -279,16 +368,45 @@ impl PlotPanel {
     }
 
     fn primary_points(&self) -> &VecDeque<[f64; 2]> {
-        &self.history(self.primary.series()).points
+        &self.history(self.primary_series()).points
     }
 
     fn energy_points(&self) -> &VecDeque<[f64; 2]> {
-        &self.history(self.energy.series()).points
+        &self.history(self.energy_series()).points
     }
 
     fn overlay_points(&self) -> Option<&VecDeque<[f64; 2]>> {
-        (self.primary == PrimaryVariable::Angle && self.show_small_angle)
+        (!self.oscillator && self.primary == PrimaryVariable::Angle && self.show_small_angle)
             .then(|| &self.history(PreviewSeries::SmallAngleReference).points)
+    }
+
+    fn primary_series(&self) -> PreviewSeries {
+        if self.oscillator {
+            self.oscillator_primary.series()
+        } else {
+            self.primary.series()
+        }
+    }
+
+    fn energy_series(&self) -> PreviewSeries {
+        if self.oscillator {
+            self.oscillator_energy.series()
+        } else {
+            self.energy.series()
+        }
+    }
+
+    /// Clear presentation samples on session replacement, preserving plot choices.
+    pub(crate) fn clear_session(&mut self, model_id: &str) {
+        self.clear_histories();
+        self.oscillator = model_id == physica_classical::OscillatorModel::ID;
+        self.generation = None;
+        self.last_revision = None;
+        self.last_observation_count = 0;
+        self.parameters = None;
+        self.metadata = None;
+        self.model = None;
+        self.notice = None;
     }
 
     fn show_issue(&self, ui: &mut egui::Ui, series: PreviewSeries) {
@@ -317,6 +435,10 @@ impl PlotPanel {
     fn append_latest(&mut self, snapshot: &SimulationSnapshot) -> bool {
         let reset = self.generation.is_some_and(|g| g != snapshot.generation)
             || self
+                .model
+                .as_ref()
+                .is_some_and(|old| !Arc::ptr_eq(old, &snapshot.model_metadata))
+            || self
                 .last_revision
                 .is_some_and(|revision| snapshot.revision < revision)
             || snapshot.observation_count < self.last_observation_count
@@ -332,6 +454,7 @@ impl PlotPanel {
             self.clear_histories();
         }
         self.generation = Some(snapshot.generation);
+        self.oscillator = snapshot.model_metadata.id == physica_classical::OscillatorModel::ID;
         if !reset && self.last_revision == Some(snapshot.revision) {
             return false;
         }
@@ -340,6 +463,7 @@ impl PlotPanel {
         self.last_observation_count = snapshot.observation_count;
         self.parameters = Some(Arc::clone(&snapshot.parameters));
         self.metadata = Some(snapshot.metadata.clone());
+        self.model = Some(Arc::clone(&snapshot.model_metadata));
         self.notice = None;
         for history in &mut self.histories {
             history.issue = None;
@@ -367,7 +491,12 @@ impl PlotPanel {
             self.clear_histories();
         }
 
-        for series in PreviewSeries::ALL {
+        let series = if self.oscillator {
+            &PreviewSeries::OSCILLATOR[..]
+        } else {
+            &PreviewSeries::ALL[..]
+        };
+        for &series in series {
             let history = &mut self.histories[series as usize];
             match preview_value(sample, series) {
                 Ok(value) => push_bounded(&mut history.points, [sample.time_s, value]),
@@ -783,6 +912,7 @@ mod tests {
                     PreviewSeries::PotentialEnergy => panel.energy = EnergyVariable::Potential,
                     PreviewSeries::TotalEnergy => panel.energy = EnergyVariable::Total,
                     PreviewSeries::SmallAngleReference => panel.show_small_angle = true,
+                    _ => unreachable!("pendulum series"),
                 }
                 assert_eq!(panel.history(series).issue, Some(issue));
                 panel.append_latest(&latest);
@@ -895,6 +1025,271 @@ mod tests {
                 assert!(panel.history(series).points.is_empty());
                 assert_eq!(panel.history(series).issue, Some(SeriesIssue::NonFinite));
             }
+        }
+    }
+
+    fn oscillator_session() -> SimulationSession {
+        let model =
+            physica_classical::OscillatorModel::new(physica_classical::OscillatorParameters {
+                damping_coefficient_n_s_m: 0.8,
+                drive_amplitude_n: 0.8,
+                drive_angular_frequency_rad_s: 4.0,
+                ..Default::default()
+            })
+            .expect("oscillator");
+        SimulationSession::new(Box::new(model), 0.005, None).expect("session")
+    }
+
+    #[test]
+    fn oscillator_selections_use_observed_values_and_separate_joule_and_watt_axes() {
+        let mut session = oscillator_session();
+        let mut panel = PlotPanel::default();
+        let mut snapshots = Vec::new();
+        for _ in 0..3 {
+            let snapshot = session.snapshot();
+            panel.append_latest(&snapshot);
+            snapshots.push(snapshot);
+            session.step_once().expect("step");
+        }
+        assert!(panel.oscillator);
+        assert!(panel.overlay_points().is_none());
+        for (selection, series) in [
+            (PrimaryVariable::Position, PreviewSeries::Position),
+            (PrimaryVariable::Velocity, PreviewSeries::Velocity),
+            (PrimaryVariable::Acceleration, PreviewSeries::Acceleration),
+        ] {
+            panel.oscillator_primary = selection;
+            assert_eq!(panel.primary_series(), series);
+            assert_eq!(
+                panel.primary_points().iter().copied().collect::<Vec<_>>(),
+                snapshots
+                    .iter()
+                    .map(|snapshot| observed_point(snapshot, series))
+                    .collect::<Vec<_>>()
+            );
+        }
+        for (selection, series, unit) in [
+            (EnergyVariable::Total, PreviewSeries::TotalEnergy, "J"),
+            (EnergyVariable::Kinetic, PreviewSeries::KineticEnergy, "J"),
+            (
+                EnergyVariable::Potential,
+                PreviewSeries::PotentialEnergy,
+                "J",
+            ),
+            (EnergyVariable::DrivePower, PreviewSeries::DrivePower, "W"),
+            (
+                EnergyVariable::DissipatedPower,
+                PreviewSeries::DissipatedPower,
+                "W",
+            ),
+            (EnergyVariable::NetPower, PreviewSeries::NetPower, "W"),
+        ] {
+            panel.oscillator_energy = selection;
+            assert_eq!(panel.energy_series(), series);
+            assert_eq!(series.unit(), unit);
+            assert!(series.axis_label().ends_with(&format!("({unit})")));
+            assert_eq!(
+                panel.energy_points().iter().copied().collect::<Vec<_>>(),
+                snapshots
+                    .iter()
+                    .map(|snapshot| observed_point(snapshot, series))
+                    .collect::<Vec<_>>()
+            );
+        }
+        let revision = panel.last_revision;
+        let ctx = eframe::egui::Context::default();
+        for width in [500.0, 1400.0] {
+            ctx.run_ui(
+                eframe::egui::RawInput {
+                    screen_rect: Some(eframe::egui::Rect::from_min_size(
+                        eframe::egui::Pos2::ZERO,
+                        eframe::egui::vec2(width, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| panel.ui(ui, snapshots.last()),
+            )
+            .drop_without_applying_deltas();
+        }
+        assert_eq!(panel.last_revision, revision);
+    }
+
+    #[test]
+    fn model_and_session_replacements_clear_equal_generation_previews_and_preserve_pendulum_choices()
+     {
+        let pendulum = with_reference(&session(), 17.25);
+        let oscillator = oscillator_session().snapshot();
+        assert_eq!(pendulum.generation, oscillator.generation);
+        assert_eq!(pendulum.revision, oscillator.revision);
+        let mut panel = PlotPanel::default();
+        panel.append_latest(&pendulum);
+        panel.primary = PrimaryVariable::AngularVelocity;
+        panel.energy = EnergyVariable::Potential;
+        panel.show_small_angle = false;
+        assert!(panel.append_latest(&oscillator));
+        for series in PreviewSeries::OSCILLATOR {
+            assert_eq!(
+                panel.history(series).points,
+                [observed_point(&oscillator, series)]
+            );
+            assert_eq!(panel.history(series).issue, None);
+        }
+        assert!(panel.history(PreviewSeries::Angle).points.is_empty());
+        // Identical authored inputs and generation/revision still denote a new
+        // session when the immutable model metadata Arc changes.
+        let replacement = oscillator_session().snapshot();
+        assert!(panel.append_latest(&replacement));
+        assert_eq!(panel.primary_points().len(), 1);
+        panel.clear_session(physica_classical::PendulumModel::ID);
+        assert!(
+            panel
+                .histories
+                .iter()
+                .all(|history| history.points.is_empty())
+        );
+        panel.append_latest(&pendulum);
+        assert_eq!(panel.primary, PrimaryVariable::AngularVelocity);
+        assert_eq!(panel.energy, EnergyVariable::Potential);
+        assert!(!panel.show_small_angle);
+        assert_eq!(
+            panel.primary_points(),
+            &panel.history(PreviewSeries::AngularVelocity).points
+        );
+    }
+
+    #[test]
+    fn oscillator_histories_remain_bounded_and_reject_malformed_observables() {
+        let mut session = oscillator_session();
+        let mut panel = PlotPanel::default();
+        for _ in 0..MAX_PREVIEW_POINTS + 3 {
+            panel.append_latest(&session.snapshot());
+            session.step_once().expect("step");
+        }
+        for series in PreviewSeries::OSCILLATOR {
+            assert_eq!(panel.history(series).points.len(), MAX_PREVIEW_POINTS);
+            assert!(
+                panel
+                    .history(series)
+                    .points
+                    .iter()
+                    .flatten()
+                    .all(|value| value.is_finite())
+            );
+        }
+        for series in PreviewSeries::OSCILLATOR {
+            for issue in [
+                SeriesIssue::Missing,
+                SeriesIssue::Duplicate,
+                SeriesIssue::NonFinite,
+                SeriesIssue::WrongDimension,
+                SeriesIssue::WrongUnit,
+            ] {
+                let mut invalid = session.snapshot();
+                let values = &mut sample_mut(&mut invalid).values;
+                let index = values
+                    .iter()
+                    .position(|value| value.id == series.id())
+                    .expect("observable");
+                match issue {
+                    SeriesIssue::Missing => {
+                        values.remove(index);
+                    }
+                    SeriesIssue::Duplicate => values.push(values[index].clone()),
+                    SeriesIssue::NonFinite => values[index].value_si = f64::INFINITY,
+                    SeriesIssue::WrongDimension => values[index].dimension = Dimension::TIME,
+                    SeriesIssue::WrongUnit => values[index].unit = "wrong".into(),
+                }
+                let mut panel = PlotPanel::default();
+                panel.append_latest(&invalid);
+                assert_eq!(panel.history(series).issue, Some(issue));
+                assert!(panel.history(series).points.is_empty());
+                for other in PreviewSeries::OSCILLATOR
+                    .into_iter()
+                    .filter(|other| *other != series)
+                {
+                    assert_eq!(
+                        panel.history(other).points,
+                        [observed_point(&invalid, other)]
+                    );
+                }
+            }
+        }
+    }
+
+    fn plot_frame(
+        ctx: &eframe::egui::Context,
+        panel: &mut PlotPanel,
+        snapshot: &SimulationSnapshot,
+        events: Vec<eframe::egui::Event>,
+    ) -> Vec<(String, eframe::egui::Pos2)> {
+        let output = ctx.run_ui(
+            eframe::egui::RawInput {
+                screen_rect: Some(eframe::egui::Rect::from_min_size(
+                    eframe::egui::Pos2::ZERO,
+                    eframe::egui::vec2(1200.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| panel.ui(ui, Some(snapshot)),
+        );
+        let text = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                eframe::egui::Shape::Text(text) => Some((
+                    text.galley.text().into(),
+                    text.pos + text.galley.size() * 0.5,
+                )),
+                _ => None,
+            })
+            .collect();
+        output.drop_without_applying_deltas();
+        text
+    }
+
+    #[test]
+    fn actual_egui_plot_selectors_switch_position_velocity_acceleration_and_energy_power() {
+        use eframe::egui::{Event, Modifiers, PointerButton};
+        let ctx = eframe::egui::Context::default();
+        let snapshot = oscillator_session().snapshot();
+        let mut panel = PlotPanel::default();
+        for (label, series) in [
+            ("Velocity (m/s)", PreviewSeries::Velocity),
+            ("Acceleration (m/s^2)", PreviewSeries::Acceleration),
+            ("Position (m)", PreviewSeries::Position),
+            ("Drive", PreviewSeries::DrivePower),
+            ("Dissipated", PreviewSeries::DissipatedPower),
+            ("Net", PreviewSeries::NetPower),
+            ("Kinetic", PreviewSeries::KineticEnergy),
+        ] {
+            let frame = plot_frame(&ctx, &mut panel, &snapshot, vec![]);
+            let position = frame
+                .iter()
+                .find(|(text, _)| text == label)
+                .expect("selector label")
+                .1;
+            for pressed in [true, false] {
+                plot_frame(
+                    &ctx,
+                    &mut panel,
+                    &snapshot,
+                    vec![
+                        Event::PointerMoved(position),
+                        Event::PointerButton {
+                            pos: position,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            assert!(panel.primary_series() == series || panel.energy_series() == series);
+            assert_eq!(
+                panel.history(series).points,
+                [observed_point(&snapshot, series)]
+            );
         }
     }
 }

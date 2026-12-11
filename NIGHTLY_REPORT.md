@@ -4,6 +4,7 @@
 
 ## Current verified checkpoint
 
+- OSC-SCENARIO-01 UI source `d9a0cf3` integrated for acceptance: all 45 UI unit tests and three workflow integration tests pass. The catalog, generic drafts, transactional model opens/switches, read-only spring schematic and unit-separated motion/energy/power selectors are implemented. Independent source review, full-workspace checks and actual native acceptance remain pending.
 - OSC-MODEL-01 independent Agent12 science/source review integrated as `49ed37f` (source evidence `80bda96`): no blocker; 75-digit Decimal matrix-exponential reference independently confirms closed forms, finite-horizon RK4 budgets, corner/sign checks and project ID/version dispatch. Reviewed production blobs match integration. Model task is verified for that headless scope; complete UI/native scenario acceptance remains pending.
 - Wave 3 recovery: spring oscillator model from Agent03 `3d59628` integrated as `eeb6750`. All 38 classical tests passed, including 22 new oscillator tests without budget changes; unforced endpoint ratios 15.98–17.36, resonant 20 s maxima 1.30e-7 m / 5.26e-7 m/s. Independent Agent12 science review and Agent07 complete UI scenario are active in isolated worktrees. No oscillator scenario acceptance yet.
 - Agent00 added exact ID/version supported-model project dispatch; all 25 project tests passed with strict schema/unit/provenance and 8 MiB limits retained. Full-preset project/worker/CSV checks are being added. Only Agent00 runs serialized Cargo builds with `-j 2`.
