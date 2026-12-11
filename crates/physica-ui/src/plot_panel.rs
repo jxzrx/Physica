@@ -159,12 +159,12 @@ impl PreviewSeries {
             Self::KineticEnergy => "Kinetic energy (J)",
             Self::PotentialEnergy => "Potential energy (J)",
             Self::TotalEnergy => "Total energy (J)",
-            Self::Position => "Displacement x (m)",
-            Self::Velocity => "Velocity x (m/s)",
-            Self::Acceleration => "Acceleration x (m/s^2)",
-            Self::DrivePower => "Drive power (W)",
-            Self::DissipatedPower => "Dissipated power (W)",
-            Self::NetPower => "Net power (W)",
+            Self::Position => "x (m)",
+            Self::Velocity => "v (m/s)",
+            Self::Acceleration => "a (m/s^2)",
+            Self::DrivePower => "Drive (W)",
+            Self::DissipatedPower => "Loss (W)",
+            Self::NetPower => "Net (W)",
         }
     }
 }

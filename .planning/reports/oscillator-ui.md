@@ -33,3 +33,11 @@ git diff --check
 Formatter: `rustfmt 1.11.0-stable (20ddd01716 2026-11-25)`. Static inspection checked the model/runtime/core/project boundaries and documented catalog values.
 
 No Cargo/build/test/clippy command was executed by Agent07, as required by the integration owner's build serialization. Therefore the 45 tests above are authored coverage, not passing-test evidence. Agent00 must supply the additive `load_supported` API, compile and execute package/workspace tests and clippy, run project/CSV integration journeys, and obtain Agent12's independent review before acceptance. No cross-platform, release, exact-conservation or independent-verification claim is made.
+
+## Compact axis-title follow-up
+
+Agent00 reports integration as `bc7635c`, with 45 UI unit tests, three integration tests, 143 workspace tests, formatting, clippy and build passing. Native inspection at 717 × 926 logical points found that the rotated `Displacement x (m)` axis title overlapped the selector row above the compact plot.
+
+The focused presentation patch shortens oscillator axis titles to `x (m)`, `v (m/s)`, `a (m/s^2)`, `Drive (W)`, `Loss (W)` and `Net (W)`. Full names remain in selectors/legends; units, dimensions and numerical behavior are unchanged. Existing unit assertions remain valid, so no tests were added or weakened.
+
+Agent07 ran `rustfmt --edition 2024 --check crates/physica-ui/src/plot_panel.rs` and `git diff --check` successfully for this follow-up. No Cargo/build command or native visual verification was run by Agent07. Agent00 will submit this small diff to the active independent reviewer.
