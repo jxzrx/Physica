@@ -44,3 +44,7 @@ Temporary exports are `/tmp/opencode/oscillator-acceptance-{harmonic,damped,driv
 Large temporary CSVs are not committed. Reproduction inputs, automated full-recording workflow tests, independent scientific oracle/reviews and the inspected captures are committed. The probe verifies export completeness/metadata, not an independent numerical solution.
 
 B1's adversarial acknowledgement/old-preview schedule is covered by the deterministic Rust regression and the independent scheduling/source review, not by claiming this desktop run reproduced a timing race. No remote CI, other-OS execution, signed/release artifact, browser/WASM runtime, universal accuracy or cross-platform bitwise replay claim follows from this acceptance.
+
+## Original-checkout integration
+
+Checkpoint `b62e2aa` was fast-forwarded into `integrate/session-recovery` in `/home/convulsive/Documents/Default Project`. All 144 workspace tests, formatting, registry validation, workspace all-target Clippy with warnings denied and native debug build passed there afterward, as did `git diff --check`. The existing README edit was preserved byte-for-byte. Production/test blob checks match the final source review; the earlier science review's older workflow-test blob is explicitly superseded by the final UI review for that test. No production source changed during the merge or final documentation update.

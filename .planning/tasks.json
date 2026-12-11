@@ -360,7 +360,7 @@
       "owned_paths": ["crates/physica-ui/src/", ".planning/reports/oscillator-ui.md"],
       "deliverables": ["Built-in experiment selector and metadata-driven drafts", "Observable-driven spring schematic and unit-correct plots", "Transactional project/model switching and preset file/CSV workflows"],
       "acceptance_criteria": ["All three presets select a fresh paused run and real model parameters", "Rejected switches, open and apply preserve current run, draft and identity", "No physical state is calculated in UI or rendering", "Pendulum camera and comparison behavior remain tested", "All presets complete project/worker/CSV journeys with independent source and native review"],
-      "verification_commands": ["cargo test -p physica-ui --locked -j 2", "cargo fmt --all -- --check", "cargo clippy --workspace --all-targets --locked -j 2 -- -D warnings", "Native Wayland preset/project/CSV acceptance"],
+      "verification_commands": ["cargo test -p physica-ui --locked -j 2", "cargo test --workspace --locked -j 2", "cargo fmt --all -- --check", "cargo clippy --workspace --all-targets --locked -j 2 -- -D warnings", "Native Wayland preset/project/CSV acceptance"],
       "risks": ["Independent model review must pass before scenario acceptance", "Equal generation counters across new runtimes require explicit preview clearing", "File operation and command completion identities must not cross workers"]
     },
     {

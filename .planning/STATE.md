@@ -1,6 +1,6 @@
 # Current project state
 
-**Updated:** 2026-12-11. **Phase:** Wave 2 and the Wave 3 oscillator scenario accepted on the tested Linux host; broader Wave 3 remains planned. **Git:** integration worktree `/tmp/opencode/physica-oscillator-integration`, branch `integrate/oscillator-scenario`, ready for fast-forward into the original `integrate/session-recovery` checkout; its README edit is preserved. **Build:** Rust 1.100.1; 144 workspace tests (141 unit + three integration), formatting, workspace all-target Clippy and native debug build pass after B1. Fresh post-review UI checks pass 46 unit + three integration tests. Independent scientific/final source reviews and actual three-preset desktop exports pass.
+**Updated:** 2026-12-11. **Phase:** Wave 2 and the Wave 3 oscillator scenario accepted on the tested Linux host; broader Wave 3 remains planned. **Git:** oscillator checkpoint `b62e2aa` fast-forwarded into the original `/home/convulsive/Documents/Default Project` checkout on `integrate/session-recovery`; its README edit is preserved byte-for-byte. Integration worktree/branch retained. **Build:** Rust 1.100.1; post-merge 144 workspace tests (141 unit + three integration), formatting, registry validation, workspace all-target Clippy and native debug build all pass in the original checkout. Independent scientific/final source reviews and actual three-preset desktop exports pass.
 
 ## Environment
 
@@ -35,7 +35,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 ## Immediate next steps
 
-1. Finish the original-checkout fast-forward and post-merge checks. OSC-MODEL-01 is verified; OSC-SCENARIO-01 is completed for the documented local workflow. No agent task or review remains running for this scenario.
+1. OSC-MODEL-01 is verified; OSC-SCENARIO-01 is completed and merged, with all post-merge checks passing. No agent task, review or scenario acceptance check remains pending. Detailed evidence is in `.planning/reports/oscillator-integration-gate.md` and `oscillator-native-acceptance.md`.
 2. The next scenario needs its own accepted contract/task before implementation. Remaining mechanics/editor work is still planned; do not infer completion of Wave 3 from oscillator acceptance. Keep Cargo builds serialized.
 3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
