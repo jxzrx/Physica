@@ -1,6 +1,14 @@
 # Physica
 
-Physica is an interactive environment for scientifically grounded physical simulations. The current native workbench runs a nonlinear pendulum with editable SI parameters, worker controls, a pan/zoom view, separate angle/energy plots, JSON projects and CSV scientific output. Verification and further experiments are in progress.
+Physica is an interactive desktop environment for physical simulations. Run a nonlinear pendulum or harmonic, damped and driven spring oscillators, edit SI parameters, inspect motion and plots, save projects, and export complete scientific recordings as CSV. All results are labelled as simulated data.
+
+![Driven oscillator workbench](docs/verification/oscillator-driven-wide.png)
+
+## First preview
+
+Version 0.1.0 is a prerelease. The available native package targets **Linux ARM64 (aarch64)** and is tested on the documented Arch Linux/Wayland host. It requires a graphical session and the system graphics libraries; it is not a universal Linux binary. Other platforms can build from source, but their native execution has not been verified here.
+
+Extract the release archive, then launch `./physica-ui` from its directory. Read the included `INSTALL.md` for requirements and [release notes](docs/releases/v0.1.0.md) for verification and limitations. Ready-to-open projects are in [`examples/oscillators/`](examples/oscillators/).
 
 ## Goals
 
@@ -25,7 +33,11 @@ On Linux, the native UI uses eframe/winit; Wayland and X11 development packages 
 
 ## Project status
 
-See [`DEVELOPMENT.md`](DEVELOPMENT.md), [`NIGHTLY_REPORT.md`](NIGHTLY_REPORT.md), and [`.planning/STATE.md`](.planning/STATE.md). No release, platform, or visual test is claimed until it has actually run.
+The tested pendulum and oscillator workflows have independent scientific/source reviews and 144 passing workspace tests. The remaining mechanics/editor, performance and stable-release work is tracked in [`.planning/STATE.md`](.planning/STATE.md) and [`NIGHTLY_REPORT.md`](NIGHTLY_REPORT.md). See [`DEVELOPMENT.md`](DEVELOPMENT.md) for contributor guidance.
 
 See the [workbench guide](docs/USER_GUIDE.md) for controls, project semantics and
 the difference between graph previews and complete scientific recordings.
+
+## License
+
+Physica is available under either the [MIT license](LICENSE-MIT) or the [Apache License 2.0](LICENSE-APACHE), as declared by the workspace. Dependencies retain their own licenses; binary packages include their notices.

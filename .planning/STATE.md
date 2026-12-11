@@ -2,6 +2,8 @@
 
 **Updated:** 2026-12-11. **Phase:** Wave 2 and the Wave 3 oscillator scenario accepted on the tested Linux host; broader Wave 3 remains planned. **Git:** oscillator checkpoint `b62e2aa` fast-forwarded into the original `/home/convulsive/Documents/Default Project` checkout on `integrate/session-recovery`; its README edit is preserved byte-for-byte. Integration worktree/branch retained. **Build:** Rust 1.100.1; post-merge 144 workspace tests (141 unit + three integration), formatting, registry validation, workspace all-target Clippy and native debug build all pass in the original checkout. Independent scientific/final source reviews and actual three-preset desktop exports pass.
 
+**GitHub preview:** GH-RELEASE-01 is in progress in `/tmp/opencode/physica-release-0.1.0`, branch `release/0.1.0`, starting at `19725fb`. Public repository https://github.com/jxzrx/Physica exists and is empty. Optimized native build and all 144 optimized tests passed, as did formatting and Clippy; the actual optimized app opened a driven project and rendered motion/plots. Production code is unchanged. Local archive verification and publication remain pending; pushing the existing Actions files requires GitHub's missing `workflow` scope. See `.planning/reports/github-release.md`. Original README edit remains intact.
+
 ## Environment
 
 - Linux aarch64, 6 CPUs, 5.8 GiB RAM, about 45 GiB free at session start; Wayland + X11. Vulkan and GTK4 pkg-config entries exist.
@@ -37,7 +39,7 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 
 1. OSC-MODEL-01 is verified; OSC-SCENARIO-01 is completed and merged, with all post-merge checks passing. No agent task, review or scenario acceptance check remains pending. Detailed evidence is in `.planning/reports/oscillator-integration-gate.md` and `oscillator-native-acceptance.md`.
 2. The next scenario needs its own accepted contract/task before implementation. Remaining mechanics/editor work is still planned; do not infer completion of Wave 3 from oscillator acceptance. Keep Cargo builds serialized.
-3. CI definitions are integrated; remote runners, other native platforms and release artifacts remain untested.
+3. Finish GH-RELEASE-01 archive checks and publish the explicitly marked 0.1.0 prerelease after GitHub workflow authorization. CI definitions are integrated; hosted runners and other native platforms remain untested. Stable-release gates remain separate.
 4. Cooling is a separate proposed contract; avoid starting multiple unfinished scenarios.
 
 ## Recovery checkpoint
@@ -54,5 +56,5 @@ See `docs/ARCHITECTURE.md`, `docs/PHYSICS_CONVENTIONS.md`, `docs/NUMERICAL_METHO
 - System package installation is blocked by sudo authentication. Avoid asserting a UI dependency failure until Cargo says what is missing.
 - Non-UI command passed after explicit-dimension DTO and pendulum-period convergence changes: `CARGO_BUILD_JOBS=2 cargo test -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project` (15 unit tests plus doctests).
 - Non-UI clippy passed: `CARGO_BUILD_JOBS=2 cargo clippy -j 2 -p physica-core -p physica-integrators -p physica-classical -p physica-runtime -p physica-analysis -p physica-project --all-targets -- -D warnings`.
-- Native debug UI and the tested Wayland file workflow pass. Plot selection, analytical comparison and 100 m camera fitting are integrated and accepted in their documented scope. No release artifact, other-OS execution or signing has been verified.
+- Native debug UI and the tested Wayland file workflow pass. Plot selection, analytical comparison and 100 m camera fitting are integrated and accepted in their documented scope. The optimized executable build/test/native-smoke gates pass; archive/publication checks are pending. Other-OS execution and signing remain unverified.
 - Worktree parallelism should be limited to at most 2 active code agents, no concurrent Cargo compilation. Leave wide review/research tasks independent.
